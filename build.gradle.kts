@@ -45,7 +45,11 @@ dependencies {
 }
 
 neoForge {
-  version = providers.gradleProperty("neo_version").get()
+  enable {
+    version = providers.gradleProperty("neo_version").get()
+    // The binary-patched API can produce different javac bridge methods on CI.
+    isDisableRecompilation = false
+  }
   runs {
     create("client") { client() }
     create("server") { server() }
