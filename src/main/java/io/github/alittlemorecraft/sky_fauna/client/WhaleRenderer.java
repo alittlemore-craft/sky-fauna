@@ -45,7 +45,10 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
       var motion = whale.position().subtract(whale.xo, whale.yo, whale.zo);
       double turn = Mth.wrapDegrees(whale.getYRot() - whale.yRotO);
       double age = (whale.level().getGameTime() + whale.getId() * 37L + tick) / 20;
-      var frame = artwork.swim().frame(age, motion.horizontalDistance(), motion.y, turn);
+      var frame =
+          artwork
+              .swim()
+              .frame(age, motion.horizontalDistance(), motion.y, turn, whale.songProgress(tick));
       int overlay = OverlayTexture.pack(OverlayTexture.u(0), OverlayTexture.v(whale.hurtTime > 0));
       poses.pushPose();
       poses.mulPose(Axis.YP.rotationDegrees(180 - yaw));

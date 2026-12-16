@@ -83,3 +83,37 @@ tasks.jar {
   isReproducibleFileOrder = true
   from("LICENSE") { into("META-INF") }
 }
+
+val regression =
+  sourceSets.create("regression") {
+    compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
+    runtimeClasspath = output + compileClasspath
+  }
+
+val whaleAttachments =
+  tasks.register<JavaExec>("whaleAttachments") {
+    group = "verification"
+    dependsOn(tasks.named(regression.classesTaskName))
+    val minecraftResources =
+      tasks
+        .named<net.neoforged.nfrtgradle.CreateMinecraftArtifacts>("createMinecraftArtifacts")
+        .flatMap { it.resourcesArtifact }
+    classpath =
+      files(tasks.jar) +
+        regression.output +
+        sourceSets.main.get().compileClasspath +
+        files(minecraftResources)
+    mainClass = "io.github.alittlemorecraft.sky_fauna.client.WhaleAttachmentTest"
+    maxHeapSize = "256m"
+  }
+
+val whaleWalking =
+  tasks.register<JavaExec>("whaleWalking") {
+    group = "verification"
+    dependsOn(tasks.named(regression.classesTaskName))
+    classpath = regression.runtimeClasspath
+    mainClass = "io.github.alittlemorecraft.sky_fauna.WhaleFootingTest"
+    maxHeapSize = "128m"
+  }
+
+tasks.check { dependsOn(whaleAttachments, whaleWalking) }

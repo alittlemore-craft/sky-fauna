@@ -1,12 +1,14 @@
 package io.github.alittlemorecraft.sky_fauna;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -25,6 +27,9 @@ public final class SkyWhale extends FlyingMob {
   public static final String PREVIEW_TAG = "aeroscapes_reimagine.whale_preview";
   private static final String OLD_VARIANT_TAG = "AeroscapesWhaleVariety";
   private static final String DISTANT_TICKS_TAG = "WhaleDistantTicks";
+  private static final String NEXT_REPLY_TAG = "WhaleNextReply";
+  private static final EntityDataAccessor<Long> SONG_START =
+      SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.LONG);
   public static final int DISTANT_GRACE_TICKS = 2400;
   private static final EntityDataAccessor<Integer> FORM =
       SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.INT);
@@ -36,6 +41,7 @@ public final class SkyWhale extends FlyingMob {
   private static final int[] DIVERSION_ANGLES = {25, -25, 55, -55, 100, -100, 160, -160};
   private static final double CRUISE_SPEED = 0.18;
   private static final double RETREAT_SPEED = 0.38;
+  final WhaleWalking walking = new WhaleWalking(this);
   private final AerialHitPart[] parts = new AerialHitPart[WhaleAnatomy.HIT_SECTIONS.size()];
   private float routeHeading = Float.NaN;
   private double routeAltitude = Double.NaN;
@@ -46,10 +52,13 @@ public final class SkyWhale extends FlyingMob {
   private int retreatUntil;
   private Vec3 flight = Vec3.ZERO;
   private int probeAt;
-  private int turnDirection = 1;
+  private float escapeHeading = Float.NaN;
   private int distantTicks;
   private float lastEffort = .55F;
   private float swimEffort = .55F;
+  private @Nullable ServerPlayer musician;
+  private long replyAt;
+  private long nextReply;
 
   public SkyWhale(EntityType<? extends SkyWhale> type, Level level) {
     super(type, level);
@@ -67,6 +76,7 @@ public final class SkyWhale extends FlyingMob {
     super.defineSynchedData(builder);
     builder.define(FORM, WhaleVariant.STONE.ordinal());
     builder.define(EFFORT, false);
+    builder.define(SONG_START, -1000L);
   }
 
   public WhaleVariant getVariant() {
@@ -127,11 +137,93 @@ public final class SkyWhale extends FlyingMob {
   }
 
   @Override
+  public void aiStep() {
+    // The pack can reset NoAI after the preview command has placed the whale.
+    if (!level().isClientSide && getTags().contains(PREVIEW_TAG)) {
+      if (!isNoAi()) setNoAi(true);
+      setDeltaMovement(Vec3.ZERO);
+    }
+    super.aiStep();
+    // Off-camera clients can interpolate movement in aiStep without running tick.
+    walking.tick();
+  }
+
+  @Override
   public void tick() {
     super.tick();
     positionParts();
     lastEffort = swimEffort;
     swimEffort = Mth.approach(swimEffort, entityData.get(EFFORT) ? 1 : .55F, .03F);
+    if (musician != null && level() instanceof ServerLevel server) answerMusic(server, musician);
+  }
+
+  boolean busySinging(long now) {
+    return musician != null || now - entityData.get(SONG_START) < 200;
+  }
+
+  boolean canAnswer(long now) {
+    return countsAsEncounter()
+        && !isRetreating()
+        && !isSilent()
+        && !isNoAi()
+        && escortTarget == null
+        && escortVelocity == null
+        && now >= nextReply;
+  }
+
+  void listen(ServerPlayer player, long time) {
+    musician = player;
+    replyAt = time;
+  }
+
+  private void answerMusic(ServerLevel server, ServerPlayer player) {
+    long now = server.getGameTime();
+    if (!canAnswer(now)
+        || !player.isAlive()
+        || player.isRemoved()
+        || player.isSpectator()
+        || player.level() != server
+        || now > replyAt + 1) {
+      musician = null;
+      return;
+    }
+    if (now < replyAt) return;
+    musician = null;
+    Vec3 source =
+        SableFauna.available()
+            ? SableFauna.worldPosition(server, player.position())
+            : player.position();
+    if (distanceToSqr(source) > 80 * 80
+        || !server
+            .getEntitiesOfClass(
+                SkyWhale.class,
+                getBoundingBox().inflate(64),
+                other -> other != this && other.countsAsEncounter() && other.busySinging(now))
+            .isEmpty()) return;
+    Vec3 delta = source.subtract(position());
+    float towards = (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
+    routeHeading = Mth.approachDegrees(getYRot(), towards, 10F);
+    probeAt = tickCount;
+    nextReply = now + 1200;
+    // A reply must not invoke the pod leader's ambient-call hook.
+    playSound(Whales.AMBIENT.get(), getSoundVolume(), 1F);
+    ambientSoundTime = -getAmbientSoundInterval();
+  }
+
+  @Override
+  public void playSound(SoundEvent sound, float volume, float pitch) {
+    if (!level().isClientSide && !isSilent() && sound == Whales.AMBIENT.get()) {
+      musician = null;
+      entityData.set(SONG_START, level().getGameTime());
+    }
+    super.playSound(sound, volume, pitch);
+  }
+
+  public float songProgress(float partialTick) {
+    float age = (level().getGameTime() - entityData.get(SONG_START)) + partialTick;
+    if (age <= 0 || age >= 130 || isSilent() || isRetreating()) return 0;
+    float envelope = Math.min(1, Math.min(age / 12, (130 - age) / 20));
+    return envelope * (.75F + .25F * Mth.sin(age * .15F));
   }
 
   private void positionParts() {
@@ -145,10 +237,10 @@ public final class SkyWhale extends FlyingMob {
     if (!Float.isFinite(routeHeading)) routeHeading = getYRot();
     if (!Double.isFinite(routeAltitude)) routeAltitude = getY();
     boolean retreating = isRetreating();
-    if (!retreating && escortVelocity != null) {
-      steerEscort(level, escortVelocity);
-      return;
-    }
+    if (!retreating
+        && escortVelocity != null
+        && !Float.isFinite(escapeHeading)
+        && steerEscort(level, escortVelocity)) return;
     Vec3 goal =
         retreating && retreatOrigin != null
             ? position().subtract(retreatOrigin)
@@ -166,16 +258,21 @@ public final class SkyWhale extends FlyingMob {
     setDeltaMovement(flight);
   }
 
-  private void steerEscort(ServerLevel level, Vec3 velocity) {
+  private boolean steerEscort(ServerLevel level, Vec3 velocity) {
     entityData.set(EFFORT, velocity.lengthSqr() > CRUISE_SPEED * CRUISE_SPEED);
     float heading =
         velocity.horizontalDistanceSqr() > .00001
             ? (float) Math.toDegrees(Math.atan2(-velocity.x, velocity.z))
             : getYRot();
     heading = Mth.approachDegrees(getYRot(), heading, 3F);
-    flight = hasCourseClearance(level, heading, velocity, 2) ? velocity : Vec3.ZERO;
+    if (velocity.lengthSqr() > 0 && !hasCourseClearance(level, heading, velocity, 2)) {
+      probeAt = tickCount;
+      return false;
+    }
+    flight = velocity;
     setDeltaMovement(flight);
     if (flight.lengthSqr() > .00001) face(heading);
+    return true;
   }
 
   private @Nullable Vec3 escortDirection() {
@@ -185,6 +282,10 @@ public final class SkyWhale extends FlyingMob {
   }
 
   private void steer(ServerLevel level, @Nullable Vec3 goal, boolean effort) {
+    if (Float.isFinite(escapeHeading)) {
+      escape(level, effort);
+      return;
+    }
     float wanted =
         goal != null && goal.horizontalDistanceSqr() > 0.01
             ? (float) Math.toDegrees(Math.atan2(-goal.x, goal.z))
@@ -200,11 +301,71 @@ public final class SkyWhale extends FlyingMob {
     }
     if (tryCourse(level, getYRot(), 0.12, false, true)
         || tryCourse(level, getYRot(), -0.12, false, true)) return;
-    flight = Vec3.ZERO;
-    if (!tryTurn(level)) {
-      turnDirection = -turnDirection;
-      tryTurn(level);
+    // All forward courses converge on the same two first turns. Commit to one
+    // way out instead of undoing the last turn when the next one is blocked.
+    escapeHeading = getYRot() + 120;
+    if (!hasCourseClearance(level, getYRot() + TURN_STEP, Vec3.ZERO, 0)
+        && hasCourseClearance(level, getYRot() - TURN_STEP, Vec3.ZERO, 0))
+      escapeHeading = getYRot() - 120;
+    escape(level, effort);
+  }
+
+  private void escape(ServerLevel level, boolean effort) {
+    float heading = Mth.approachDegrees(getYRot(), escapeHeading, TURN_STEP);
+    if (hasCourseClearance(level, heading, Vec3.ZERO, 0)) {
+      var step =
+          Vec3.directionFromRotation(0, heading).scale(effort ? RETREAT_SPEED : CRUISE_SPEED);
+      probeAt = tickCount + PROBE_INTERVAL / 2;
+      flight = hasCourseClearance(level, heading, step, PROBE_INTERVAL / 2 + 1) ? step : Vec3.ZERO;
+      face(heading);
+      if (Math.abs(Mth.wrapDegrees(heading - escapeHeading)) < .01) {
+        routeHeading = heading;
+        escapeHeading = Float.NaN;
+        nextTurn = tickCount + 160;
+      }
+      return;
     }
+
+    double speed = effort ? RETREAT_SPEED : CRUISE_SPEED;
+    var forward = Vec3.directionFromRotation(0, getYRot());
+    var side = new Vec3(forward.z, 0, -forward.x);
+    for (var direction :
+        new Vec3[] {
+          forward.reverse(), side, side.reverse(), new Vec3(0, 1, 0), new Vec3(0, -1, 0), forward
+        }) {
+      var velocity = direction.scale(speed);
+      if (hasCourseClearance(level, getYRot(), velocity, PROBE_INTERVAL)
+          || canLeaveObstruction(level, velocity)) {
+        flight = velocity;
+        return;
+      }
+    }
+    flight = Vec3.ZERO;
+  }
+
+  private boolean canLeaveObstruction(ServerLevel level, Vec3 step) {
+    // A new block or ship can intrude into the animation margin. Only allow
+    // motion into clear space, with a fully clear destination in reach.
+    var sweep = step.scale(PROBE_INTERVAL * 3);
+    if (!canTickAfter(level, step)
+        || !canTickAfter(level, sweep)
+        || !hasFlightClearance(level, position().add(sweep), getYRot())) return false;
+    for (var box : WhaleAnatomy.clearance(getVariant(), position(), getYRot(), getScale())) {
+      var expanded = box.expandTowards(sweep);
+      for (var axis : Direction.Axis.values()) {
+        double offset = sweep.get(axis);
+        if (Math.abs(offset) < 1e-8) continue;
+        double edge = offset > 0 ? box.max(axis) : box.min(axis);
+        var entered =
+            switch (axis) {
+              case X -> offset > 0 ? expanded.setMinX(edge) : expanded.setMaxX(edge);
+              case Y -> offset > 0 ? expanded.setMinY(edge) : expanded.setMaxY(edge);
+              case Z -> offset > 0 ? expanded.setMinZ(edge) : expanded.setMaxZ(edge);
+            };
+        if (!Whales.clear(level, this, entered)) return false;
+      }
+    }
+    return true;
   }
 
   private boolean tryCourse(
@@ -219,13 +380,6 @@ public final class SkyWhale extends FlyingMob {
       return false;
     if (!hasCourseClearance(level, heading, velocity, PROBE_INTERVAL + 2)) return false;
     flight = velocity;
-    face(heading);
-    return true;
-  }
-
-  private boolean tryTurn(ServerLevel level) {
-    float heading = getYRot() + TURN_STEP * turnDirection;
-    if (!hasCourseClearance(level, heading, Vec3.ZERO, 0)) return false;
     face(heading);
     return true;
   }
@@ -292,6 +446,8 @@ public final class SkyWhale extends FlyingMob {
     if (struck && isAlive() && !level().isClientSide && source.getSourcePosition() != null) {
       retreatOrigin = source.getSourcePosition();
       retreatUntil = tickCount + RETREAT_TICKS;
+      musician = null;
+      entityData.set(SONG_START, -1000L);
       probeAt = tickCount;
     }
     return struck;
@@ -359,11 +515,13 @@ public final class SkyWhale extends FlyingMob {
     super.addAdditionalSaveData(tag);
     tag.putString(VARIANT_TAG, getVariant().id());
     tag.putInt(DISTANT_TICKS_TAG, distantTicks);
+    if (nextReply > level().getGameTime()) tag.putLong(NEXT_REPLY_TAG, nextReply);
   }
 
   @Override
   public void readAdditionalSaveData(CompoundTag tag) {
     super.readAdditionalSaveData(tag);
+    nextReply = tag.getLong(NEXT_REPLY_TAG);
     setVariant(
         WhaleVariant.fromId(
             tag.getString(tag.contains(VARIANT_TAG) ? VARIANT_TAG : OLD_VARIANT_TAG)));

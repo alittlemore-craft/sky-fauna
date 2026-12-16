@@ -24,6 +24,14 @@ public enum WhaleVariant {
     return name().toLowerCase(Locale.ROOT);
   }
 
+  public String swimClip() {
+    return switch (this) {
+      case CLOUD, SNOW -> "cloud";
+      case MOSS, ROOTED, FUNGAL, REEF, END_FUNGAL -> "reef";
+      default -> "mineral";
+    };
+  }
+
   public boolean isEndForm() {
     return this == END_CRYSTAL || this == END_FUNGAL;
   }

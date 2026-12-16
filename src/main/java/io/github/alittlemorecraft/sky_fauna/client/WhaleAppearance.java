@@ -3,6 +3,7 @@ package io.github.alittlemorecraft.sky_fauna.client;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
+import io.github.alittlemorecraft.sky_fauna.WhaleSwim;
 import io.github.alittlemorecraft.sky_fauna.WhaleVariant;
 import io.github.alittlemorecraft.sky_fauna.client.WhaleTextureComposer.Pixels;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -57,21 +59,15 @@ public final class WhaleAppearance
       ResourceManager resources, ProfilerFiller profiler) {
     try {
       var layouts = readJson(resources, id("whales/material_layout.json"));
-      var materials = new HashMap<String, Pixels>();
+      var vanilla = Minecraft.getInstance().getVanillaPackResources().asProvider();
+      var materials =
+          WhaleTextureComposer.loadMaterials(
+              layouts, id -> readPixels(resources, id), id -> readPixels(vanilla, id));
       var swimming = new HashMap<String, WhaleSwim>();
       var prepared = new EnumMap<WhaleVariant, Prepared>(WhaleVariant.class);
       for (var variant : WhaleVariant.values()) {
         var layout = layouts.getAsJsonObject(variant.id());
-        for (var texture : WhaleTextureComposer.requiredTextureIds(layout)) {
-          if (!materials.containsKey(texture))
-            materials.put(texture, readPixels(resources, texture));
-        }
-        String family =
-            switch (variant) {
-              case CLOUD, SNOW -> "cloud";
-              case MOSS, ROOTED, FUNGAL, REEF, END_FUNGAL -> "reef";
-              default -> "mineral";
-            };
+        String family = variant.swimClip();
         if (!swimming.containsKey(family))
           swimming.put(
               family,
@@ -141,7 +137,7 @@ public final class WhaleAppearance
     }
   }
 
-  private static Pixels readPixels(ResourceManager resources, String material) throws IOException {
+  private static Pixels readPixels(ResourceProvider resources, String material) throws IOException {
     var location = ResourceLocation.parse(material);
     var texture = location.withPath("textures/" + location.getPath() + ".png");
     var fallback = VANILLA_EQUIVALENTS.get(material);

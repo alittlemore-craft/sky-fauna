@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.sky_fauna.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -25,6 +26,38 @@ public final class WhaleTextureComposer {
     public int get(int x, int y) {
       return argb[y * width + x];
     }
+  }
+
+  @FunctionalInterface
+  interface TextureSource {
+    Pixels read(String id) throws IOException;
+  }
+
+  static Map<String, Pixels> loadMaterials(
+      JsonObject layouts, TextureSource installed, TextureSource vanilla) throws IOException {
+    // A pack can remap a flower to a 3D model. Its UV islands cannot cover our flat planes.
+    var sprites = new HashSet<String>();
+    for (var entry : layouts.entrySet()) {
+      var layout = entry.getValue().getAsJsonObject();
+      for (var value : layout.getAsJsonArray("decorations")) {
+        var surface = value.getAsJsonObject();
+        if (sprite(surface)) textures(material(layout, surface), sprites);
+      }
+    }
+    var materials = new HashMap<String, Pixels>();
+    for (var entry : layouts.entrySet()) {
+      var layout = entry.getValue().getAsJsonObject();
+      for (String id : requiredTextureIds(layout))
+        if (!materials.containsKey(id)) {
+          var source = id.startsWith("minecraft:") && sprites.contains(id) ? vanilla : installed;
+          materials.put(id, source.read(id));
+        }
+    }
+    return materials;
+  }
+
+  private static boolean sprite(JsonObject surface) {
+    return surface.has("sampling") && surface.get("sampling").getAsString().equals("sprite");
   }
 
   public static Set<String> requiredTextureIds(JsonObject layout) {
@@ -85,8 +118,7 @@ public final class WhaleTextureComposer {
           JsonObject selected = material(layout, reference);
           String direction = face.equals("up") ? "top" : face.equals("down") ? "bottom" : "side";
           Pixels source = blocks.get(selected.get(direction).getAsString());
-          boolean sprite =
-              surface.has("sampling") && surface.get("sampling").getAsString().equals("sprite");
+          boolean sprite = sprite(surface);
           var phase = cubePixels.phase(face);
           for (int row = 0; row < Math.abs(uv[3]); row++) {
             for (int column = 0; column < uv[2]; column++) {

@@ -9,6 +9,9 @@ displayName = "${mod_name}"
 description = "${mod_description}"
 
 [[mixins]]
+config = "sky_fauna.mixins.json"
+
+[[mixins]]
 config = "sky_fauna.sable.mixins.json"
 requiredMods = ["sable"]
 

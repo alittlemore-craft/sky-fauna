@@ -1,4 +1,4 @@
-package io.github.alittlemorecraft.sky_fauna.client;
+package io.github.alittlemorecraft.sky_fauna;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 
-final class WhaleSwim {
+public final class WhaleSwim {
   private static final Pattern NUMBER = Pattern.compile("(?<![a-z_])[-+]?\\d+(?:\\.\\d+)?");
   private static final Vector3f IDENTITY_SCALE = new Vector3f(1, 1, 1);
   private static final Vector3f ZERO = new Vector3f();
@@ -25,7 +25,7 @@ final class WhaleSwim {
     this.bones = bones;
   }
 
-  static WhaleSwim read(JsonObject source) {
+  public static WhaleSwim read(JsonObject source) {
     var clip = source.getAsJsonObject("animations").getAsJsonObject("animation.sky_whale.idle");
     Map<String, Channels> bones = new LinkedHashMap<>();
     clip.getAsJsonObject("bones")
@@ -40,11 +40,21 @@ final class WhaleSwim {
     return new WhaleSwim(clip.get("animation_length").getAsDouble(), Map.copyOf(bones));
   }
 
-  Frame frame(double age, double groundSpeed, double verticalSpeed, double yawSpeed) {
-    return new Frame(age % length, groundSpeed, verticalSpeed, yawSpeed);
+  public Frame frame(double age, double groundSpeed, double verticalSpeed, double yawSpeed) {
+    return frame(age, groundSpeed, verticalSpeed, yawSpeed, 0);
   }
 
-  Pose pose(String name, Frame frame) {
+  public Frame frame(
+      double age, double groundSpeed, double verticalSpeed, double yawSpeed, double song) {
+    return new Frame(age % length, groundSpeed, verticalSpeed, yawSpeed, (float) song);
+  }
+
+  public Pose pose(String name, Frame frame) {
+    if (name.equals("lower_jaw") && frame.song() > 0) {
+      return new Pose(
+          new Vector3f(3.5F * frame.song(), 0, 0),
+          new Vector3f(1 + .035F * frame.song(), 1 + .12F * frame.song(), 1));
+    }
     var channels = bones.get(name);
     if (channels == null) return null;
     return new Pose(
@@ -144,9 +154,10 @@ final class WhaleSwim {
     return Math.sin(Math.toRadians(degrees));
   }
 
-  record Frame(double time, double groundSpeed, double verticalSpeed, double yawSpeed) {}
+  public record Frame(
+      double time, double groundSpeed, double verticalSpeed, double yawSpeed, float song) {}
 
-  record Pose(Vector3f rotation, Vector3f scale) {}
+  public record Pose(Vector3f rotation, Vector3f scale) {}
 
   private record Channels(List<Key> rotation, List<Key> scale) {}
 

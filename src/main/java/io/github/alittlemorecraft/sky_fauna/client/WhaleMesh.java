@@ -4,12 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.alittlemorecraft.sky_fauna.WhaleSwim;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -23,11 +25,21 @@ final class WhaleMesh {
       var raw = value.getAsJsonObject();
       String name = raw.get("name").getAsString();
       var faces = new ArrayList<Face>();
-      for (var cube : raw.getAsJsonArray("cubes")) addCube(faces, cube.getAsJsonObject());
+      var cubes = raw.getAsJsonArray("cubes");
+      boolean sway = name.startsWith("flora") && !cubes.isEmpty();
+      for (var cube : cubes) {
+        var shape = cube.getAsJsonObject();
+        sway &= shape.getAsJsonArray("size").get(2).getAsFloat() == 0;
+        addCube(faces, shape);
+      }
       bones.put(
           name,
           new Bone(
-              name, point(raw.getAsJsonArray("pivot")), List.copyOf(faces), new ArrayList<>()));
+              name,
+              point(raw.getAsJsonArray("pivot")),
+              sway,
+              List.copyOf(faces),
+              new ArrayList<>()));
     }
     for (var value : geometry.getAsJsonArray("bones")) {
       var raw = value.getAsJsonObject();
@@ -54,6 +66,11 @@ final class WhaleMesh {
 
     for (var side : Side.values()) {
       if (uv.isJsonObject() && !uv.getAsJsonObject().has(side.direction.getName())) continue;
+      // The cutout renderer draws both sides. A second mirrored face would fight for depth.
+      if (depth == 0
+          && side == Side.NORTH
+          && uv.isJsonObject()
+          && uv.getAsJsonObject().has("south")) continue;
       int[] rectangle = WhaleTextureComposer.face(cube, side.direction.getName());
       var corners = new Vertex[4];
       for (int corner = 0; corner < corners.length; corner++) {
@@ -109,7 +126,7 @@ final class WhaleMesh {
     }
   }
 
-  record Bone(String name, Vector3f pivot, List<Face> faces, List<Bone> children) {
+  record Bone(String name, Vector3f pivot, boolean sway, List<Face> faces, List<Bone> children) {
     void render(
         PoseStack poses,
         VertexConsumer vertices,
@@ -123,9 +140,16 @@ final class WhaleMesh {
       poses.pushPose();
       poses.translate(pivot.x, pivot.y, pivot.z);
       if (bone != null) {
-        poses.mulPose(quaternion(bone.rotation()));
+        var rotation = quaternion(bone.rotation());
         var scale = bone.scale();
-        poses.scale(scale.x, scale.y, scale.z);
+        if (sway) {
+          // Tilt the vertical axis only. The entire root line stays fixed at pivot height.
+          var up = rotation.transform(new Vector3f(0, scale.y, 0));
+          poses.mulPose(new Matrix4f().m10(up.x).m11(up.y).m12(up.z));
+        } else {
+          poses.mulPose(rotation);
+          poses.scale(scale.x, scale.y, scale.z);
+        }
       }
       poses.translate(-pivot.x, -pivot.y, -pivot.z);
       var pose = poses.last();

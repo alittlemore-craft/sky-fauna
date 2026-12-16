@@ -137,6 +137,7 @@ public final class Whales {
     SOUNDS.register(bus);
     bus.addListener(Whales::attributes);
     NeoForge.EVENT_BUS.addListener(Whales::tick);
+    NeoForge.EVENT_BUS.addListener(WhaleMusic::hear);
   }
 
   public static void useEnvironment(Environment integration) {

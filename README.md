@@ -7,7 +7,13 @@ Give the jellies room or take shelter when their tentacles come close.
 
 ## Features
 
-- **Sky whales.** Whales fly through open sky and flee when hit. Find ancient
+- **Sky whales.** Land on a passing whale and walk around the trees, coral or
+  other growth on its back. Crouch at the edge and plan a safe way down.
+  Logging out saves your position in the world. If the whale swims away,
+  you can fall when you rejoin.
+  Sound a goat horn or play three notes by hand on note blocks
+  within two seconds. A calm whale within 48 blocks may turn and sing back.
+  Give it a minute before trying again. Whales flee when hit. Find ancient
   bones in newly explored terrain or harvest bones, meat and blubber from
   fresh remains. Craft candles, torches and stew with blubber, or coat copper
   with it.

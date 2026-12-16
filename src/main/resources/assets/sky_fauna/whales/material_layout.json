@@ -934,37 +934,37 @@
       {
         "bone": "head",
         "cube": 87,
-        "role": "skin"
-      },
-      {
-        "bone": "head",
-        "cube": 88,
         "role": "coat"
       },
       {
         "bone": "head",
-        "cube": 89,
+        "cube": 88,
         "slot": 13
+      },
+      {
+        "bone": "head",
+        "cube": 89,
+        "slot": 11
       },
       {
         "bone": "head",
         "cube": 90,
-        "slot": 13
+        "slot": 11
       },
       {
         "bone": "head",
         "cube": 91,
-        "slot": 13
+        "slot": 6
       },
       {
         "bone": "head",
         "cube": 92,
-        "slot": 11
+        "slot": 7
       },
       {
         "bone": "head",
         "cube": 93,
-        "slot": 11
+        "slot": 6
       },
       {
         "bone": "head",
@@ -974,37 +974,37 @@
       {
         "bone": "head",
         "cube": 95,
-        "slot": 7
+        "slot": 6
       },
       {
         "bone": "head",
         "cube": 96,
-        "slot": 6
+        "slot": 7
       },
       {
         "bone": "head",
         "cube": 97,
-        "slot": 6
+        "slot": 7
       },
       {
         "bone": "head",
         "cube": 98,
-        "slot": 6
+        "slot": 7
       },
       {
         "bone": "head",
         "cube": 99,
-        "slot": 7
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 100,
-        "slot": 7
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 101,
-        "slot": 7
+        "slot": 8
       },
       {
         "bone": "head",
@@ -1024,17 +1024,17 @@
       {
         "bone": "head",
         "cube": 105,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
         "cube": 106,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
         "cube": 107,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
@@ -1044,17 +1044,17 @@
       {
         "bone": "head",
         "cube": 109,
-        "slot": 9
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 110,
-        "slot": 9
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 111,
-        "slot": 9
+        "slot": 8
       },
       {
         "bone": "head",
@@ -1074,17 +1074,17 @@
       {
         "bone": "head",
         "cube": 115,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
         "cube": 116,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
         "cube": 117,
-        "slot": 8
+        "slot": 9
       },
       {
         "bone": "head",
@@ -1094,26 +1094,11 @@
       {
         "bone": "head",
         "cube": 119,
-        "slot": 9
-      },
-      {
-        "bone": "head",
-        "cube": 120,
-        "slot": 9
-      },
-      {
-        "bone": "head",
-        "cube": 121,
-        "slot": 9
-      },
-      {
-        "bone": "head",
-        "cube": 122,
         "role": "skin"
       },
       {
         "bone": "head",
-        "cube": 123,
+        "cube": 120,
         "role": "skin"
       },
       {
@@ -1577,14 +1562,14 @@
         "role": "coat"
       },
       {
-        "bone": "flora_left",
-        "cube": 0,
+        "bone": "head",
+        "cube": 121,
         "slot": 12,
         "sampling": "sprite"
       },
       {
-        "bone": "flora_right",
-        "cube": 0,
+        "bone": "body",
+        "cube": 80,
         "slot": 12,
         "sampling": "sprite"
       },
@@ -1602,7 +1587,7 @@
     "eyes": [
       {
         "bone": "head",
-        "cube": 122,
+        "cube": 119,
         "face": "east",
         "u": 4,
         "v": 2,
@@ -1610,7 +1595,7 @@
       },
       {
         "bone": "head",
-        "cube": 123,
+        "cube": 120,
         "face": "west",
         "u": 4,
         "v": 2,
@@ -1868,9 +1853,9 @@
         "bottom": "minecraft:block/poppy"
       },
       {
-        "side": "minecraft:block/kelp_plant",
-        "top": "minecraft:block/kelp_plant",
-        "bottom": "minecraft:block/kelp_plant"
+        "side": "minecraft:block/blue_orchid",
+        "top": "minecraft:block/blue_orchid",
+        "bottom": "minecraft:block/blue_orchid"
       },
       {
         "side": "minecraft:block/mossy_cobblestone",
@@ -1953,12 +1938,12 @@
       {
         "bone": "body",
         "cube": 14,
-        "role": "skin"
+        "role": "coat"
       },
       {
         "bone": "body",
         "cube": 15,
-        "role": "skin"
+        "role": "coat"
       },
       {
         "bone": "body",
@@ -1978,22 +1963,22 @@
       {
         "bone": "body",
         "cube": 19,
-        "role": "coat"
+        "role": "edge"
       },
       {
         "bone": "body",
         "cube": 20,
-        "role": "coat"
+        "role": "edge"
       },
       {
         "bone": "body",
         "cube": 21,
-        "role": "edge"
+        "role": "skin"
       },
       {
         "bone": "body",
         "cube": 22,
-        "role": "edge"
+        "role": "skin"
       },
       {
         "bone": "body",
@@ -2008,72 +1993,72 @@
       {
         "bone": "body",
         "cube": 25,
-        "role": "skin"
+        "role": "coat"
       },
       {
         "bone": "body",
         "cube": 26,
-        "role": "skin"
+        "role": "edge"
       },
       {
         "bone": "body",
         "cube": 27,
-        "role": "coat"
+        "role": "edge"
       },
       {
         "bone": "body",
         "cube": 28,
-        "role": "edge"
+        "role": "skin"
       },
       {
         "bone": "body",
         "cube": 29,
-        "role": "edge"
+        "role": "skin"
       },
       {
         "bone": "body",
         "cube": 30,
-        "role": "skin"
-      },
-      {
-        "bone": "body",
-        "cube": 31,
-        "role": "skin"
-      },
-      {
-        "bone": "body",
-        "cube": 32,
         "role": "coat"
       },
       {
         "bone": "body",
-        "cube": 33,
+        "cube": 31,
         "slot": 12
+      },
+      {
+        "bone": "body",
+        "cube": 32,
+        "slot": 12
+      },
+      {
+        "bone": "body",
+        "cube": 33,
+        "slot": 1
       },
       {
         "bone": "body",
         "cube": 34,
-        "slot": 12
+        "slot": 1
       },
       {
         "bone": "body",
         "cube": 35,
-        "slot": 12
+        "slot": 1
       },
       {
         "bone": "body",
         "cube": 36,
-        "slot": 12
+        "slot": 1
       },
       {
         "bone": "body",
         "cube": 37,
-        "slot": 12
+        "slot": 1
       },
       {
         "bone": "body",
         "cube": 38,
-        "slot": 12
+        "slot": 1
       },
       {
         "bone": "body",
@@ -2083,66 +2068,36 @@
       {
         "bone": "body",
         "cube": 40,
-        "slot": 1
+        "slot": 10,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
         "cube": 41,
-        "slot": 1
+        "slot": 10,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
         "cube": 42,
-        "slot": 1
+        "slot": 10,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
         "cube": 43,
-        "slot": 1
+        "slot": 10,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
         "cube": 44,
-        "slot": 1
+        "slot": 10,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
         "cube": 45,
-        "slot": 9
-      },
-      {
-        "bone": "body",
-        "cube": 46,
-        "slot": 10,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 47,
-        "slot": 10,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 48,
-        "slot": 10,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 49,
-        "slot": 10,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 50,
-        "slot": 10,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 51,
         "slot": 10,
         "sampling": "sprite"
       },
@@ -2384,7 +2339,7 @@
       {
         "bone": "head",
         "cube": 47,
-        "slot": 9
+        "slot": 1
       },
       {
         "bone": "head",
@@ -3162,6 +3117,16 @@
         "bone": "eyelid_right",
         "cube": 0,
         "role": "skin"
+      },
+      {
+        "bone": "body",
+        "cube": 46,
+        "role": "coat"
+      },
+      {
+        "bone": "head",
+        "cube": 58,
+        "role": "coat"
       }
     ],
     "eyes": [
@@ -10408,12 +10373,12 @@
       {
         "bone": "head",
         "cube": 58,
-        "slot": 3
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 59,
-        "slot": 8
+        "slot": 6
       },
       {
         "bone": "head",
@@ -10438,7 +10403,7 @@
       {
         "bone": "head",
         "cube": 64,
-        "slot": 6
+        "slot": 8
       },
       {
         "bone": "head",
@@ -10473,7 +10438,7 @@
       {
         "bone": "head",
         "cube": 71,
-        "slot": 8
+        "slot": 7
       },
       {
         "bone": "head",
@@ -10483,12 +10448,12 @@
       {
         "bone": "head",
         "cube": 73,
-        "slot": 7
+        "slot": 8
       },
       {
         "bone": "head",
         "cube": 74,
-        "slot": 8
+        "slot": 6
       },
       {
         "bone": "head",
@@ -10498,16 +10463,11 @@
       {
         "bone": "head",
         "cube": 76,
-        "slot": 6
-      },
-      {
-        "bone": "head",
-        "cube": 77,
         "role": "skin"
       },
       {
         "bone": "head",
-        "cube": 78,
+        "cube": 77,
         "role": "skin"
       },
       {
@@ -11089,12 +11049,17 @@
         "bone": "eyelid_right",
         "cube": 0,
         "role": "skin"
+      },
+      {
+        "bone": "body",
+        "cube": 107,
+        "slot": 9
       }
     ],
     "eyes": [
       {
         "bone": "head",
-        "cube": 77,
+        "cube": 76,
         "face": "east",
         "u": 4,
         "v": 2,
@@ -11102,7 +11067,7 @@
       },
       {
         "bone": "head",
-        "cube": 78,
+        "cube": 77,
         "face": "west",
         "u": 4,
         "v": 2,
@@ -13415,6 +13380,21 @@
       {
         "bone": "eyelid_right",
         "cube": 0,
+        "role": "skin"
+      },
+      {
+        "bone": "body",
+        "cube": 78,
+        "slot": 9
+      },
+      {
+        "bone": "body",
+        "cube": 79,
+        "slot": 9
+      },
+      {
+        "bone": "body",
+        "cube": 80,
         "role": "skin"
       }
     ],
@@ -21129,6 +21109,11 @@
         "bone": "eyelid_right",
         "cube": 0,
         "role": "skin"
+      },
+      {
+        "bone": "head",
+        "cube": 156,
+        "role": "coat"
       }
     ],
     "eyes": [
@@ -23630,6 +23615,11 @@
         "bone": "eyelid_right",
         "cube": 0,
         "role": "skin"
+      },
+      {
+        "bone": "head",
+        "cube": 233,
+        "slot": 0
       }
     ],
     "eyes": [
@@ -24107,7 +24097,7 @@
       {
         "bone": "body",
         "cube": 44,
-        "slot": 11
+        "slot": 6
       },
       {
         "bone": "body",
@@ -24502,7 +24492,7 @@
       {
         "bone": "body",
         "cube": 123,
-        "slot": 6
+        "slot": 7
       },
       {
         "bone": "body",
@@ -24782,7 +24772,7 @@
       {
         "bone": "body",
         "cube": 179,
-        "slot": 7
+        "slot": 2
       },
       {
         "bone": "body",
@@ -24807,7 +24797,7 @@
       {
         "bone": "body",
         "cube": 184,
-        "slot": 2
+        "slot": 7
       },
       {
         "bone": "body",
@@ -25192,7 +25182,8 @@
       {
         "bone": "body",
         "cube": 261,
-        "slot": 7
+        "slot": 8,
+        "sampling": "sprite"
       },
       {
         "bone": "body",
@@ -25239,12 +25230,6 @@
       {
         "bone": "body",
         "cube": 269,
-        "slot": 8,
-        "sampling": "sprite"
-      },
-      {
-        "bone": "body",
-        "cube": 270,
         "slot": 8,
         "sampling": "sprite"
       },
@@ -26960,6 +26945,11 @@
         "bone": "eyelid_right",
         "cube": 0,
         "role": "skin"
+      },
+      {
+        "bone": "head",
+        "cube": 252,
+        "slot": 11
       }
     ],
     "eyes": [
