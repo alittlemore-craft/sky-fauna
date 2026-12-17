@@ -116,4 +116,13 @@ val whaleWalking =
     maxHeapSize = "128m"
   }
 
-tasks.check { dependsOn(whaleAttachments, whaleWalking) }
+val whaleEscape =
+  tasks.register<JavaExec>("whaleEscape") {
+    group = "verification"
+    dependsOn(tasks.named(regression.classesTaskName))
+    classpath = regression.runtimeClasspath
+    mainClass = "io.github.alittlemorecraft.sky_fauna.WhaleEscapeTest"
+    maxHeapSize = "128m"
+  }
+
+tasks.check { dependsOn(whaleAttachments, whaleWalking, whaleEscape) }

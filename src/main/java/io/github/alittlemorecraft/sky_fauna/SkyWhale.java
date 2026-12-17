@@ -52,6 +52,7 @@ public final class SkyWhale extends FlyingMob {
   private int retreatUntil;
   private Vec3 flight = Vec3.ZERO;
   private int probeAt;
+  private final WhaleEscape escapeMotion = new WhaleEscape();
   private float escapeHeading = Float.NaN;
   private int distantTicks;
   private float lastEffort = .55F;
@@ -313,6 +314,7 @@ public final class SkyWhale extends FlyingMob {
   private void escape(ServerLevel level, boolean effort) {
     float heading = Mth.approachDegrees(getYRot(), escapeHeading, TURN_STEP);
     if (hasCourseClearance(level, heading, Vec3.ZERO, 0)) {
+      escapeMotion.reset();
       var step =
           Vec3.directionFromRotation(0, heading).scale(effort ? RETREAT_SPEED : CRUISE_SPEED);
       probeAt = tickCount + PROBE_INTERVAL / 2;
@@ -327,20 +329,13 @@ public final class SkyWhale extends FlyingMob {
     }
 
     double speed = effort ? RETREAT_SPEED : CRUISE_SPEED;
-    var forward = Vec3.directionFromRotation(0, getYRot());
-    var side = new Vec3(forward.z, 0, -forward.x);
-    for (var direction :
-        new Vec3[] {
-          forward.reverse(), side, side.reverse(), new Vec3(0, 1, 0), new Vec3(0, -1, 0), forward
-        }) {
-      var velocity = direction.scale(speed);
-      if (hasCourseClearance(level, getYRot(), velocity, PROBE_INTERVAL)
-          || canLeaveObstruction(level, velocity)) {
-        flight = velocity;
-        return;
-      }
-    }
-    flight = Vec3.ZERO;
+    flight =
+        escapeMotion.step(
+            Vec3.directionFromRotation(0, getYRot()),
+            speed,
+            velocity ->
+                hasCourseClearance(level, getYRot(), velocity, PROBE_INTERVAL)
+                    || canLeaveObstruction(level, velocity));
   }
 
   private boolean canLeaveObstruction(ServerLevel level, Vec3 step) {

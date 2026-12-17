@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.1.0.alpha.5
+
+- Sky whales keep swimming in the same direction until they have room to turn or encounter another obstacle. This fixes repeated sideways rocking near structures.
+
 ## 0.1.0.alpha.4
 
 - Whales can back away from obstacles to make room for a turn. This keeps them from getting stuck or rocking in place. Command previews stay still.
