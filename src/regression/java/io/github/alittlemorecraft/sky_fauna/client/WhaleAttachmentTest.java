@@ -3,6 +3,7 @@ package io.github.alittlemorecraft.sky_fauna.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.alittlemorecraft.sky_fauna.WhaleProp;
 import io.github.alittlemorecraft.sky_fauna.WhaleSwim;
 import io.github.alittlemorecraft.sky_fauna.WhaleVariant;
 import io.github.alittlemorecraft.sky_fauna.client.WhaleTextureComposer.Pixels;
@@ -401,7 +402,40 @@ public final class WhaleAttachmentTest {
     return groups;
   }
 
-  /** Independent vertical rays against the rendered cuboids, in sixteenths of a block. */
+  /** Independent vertical ray against a rendered cuboid in model pixels. */
+  private static double faceHeight(Box box, float x, float z, boolean top) {
+    var c = box.center;
+    double low = Double.NEGATIVE_INFINITY, high = Double.POSITIVE_INFINITY;
+    for (int i = 0; i < 3; i++) {
+      var axis = box.axes[i];
+      double d = axis.x * (x - c.x) + axis.z * (z - c.z), half = box.half.get(i);
+      if (Math.abs(axis.y) < 1e-7) {
+        if (Math.abs(d) > half) {
+          high = Double.NEGATIVE_INFINITY;
+          break;
+        }
+      } else {
+        double mid = c.y - d / axis.y, extent = half / Math.abs(axis.y);
+        low = Math.max(low, mid - extent);
+        high = Math.min(high, mid + extent);
+      }
+    }
+    return high > low ? (top ? high : low) : Double.NaN;
+  }
+
+  public static double underside(WhaleVariant form, double song, Vec3 position) throws IOException {
+    var parts = parts(read("geo/whales/" + form.id() + ".geo.json"));
+    var swim = WhaleSwim.read(read("animations/whales/" + form.swimClip() + ".animation.json"));
+    double bottom = Double.POSITIVE_INFINITY;
+    for (var group : pose(parts, swim, swim.frame(0, 0, 0, 0, song), null)) {
+      for (var box : group) {
+        double low = faceHeight(box, (float) (16 * position.x), (float) (16 * position.z), false);
+        if (Double.isFinite(low)) bottom = Math.min(bottom, low / 16);
+      }
+    }
+    return bottom;
+  }
+
   public static List<Vec3> surface(WhaleVariant form, double time, double turn) throws IOException {
     var parts = parts(read("geo/whales/" + form.id() + ".geo.json"));
     var swim = WhaleSwim.read(read("animations/whales/" + form.swimClip() + ".animation.json"));
@@ -413,22 +447,8 @@ public final class WhaleAttachmentTest {
         double r = box.half.length();
         for (int x = (int) Math.floor((c.x - r) / 4) * 4; x < c.x + r; x += 4)
           for (int z = (int) Math.floor((c.z - r) / 4) * 4; z < c.z + r; z += 4) {
-            double low = Double.NEGATIVE_INFINITY, high = Double.POSITIVE_INFINITY;
-            for (int i = 0; i < 3; i++) {
-              var axis = box.axes[i];
-              double d = axis.x * (x - c.x) + axis.z * (z - c.z), half = box.half.get(i);
-              if (Math.abs(axis.y) < 1e-7) {
-                if (Math.abs(d) > half) {
-                  high = Double.NEGATIVE_INFINITY;
-                  break;
-                }
-              } else {
-                double mid = c.y - d / axis.y, extent = half / Math.abs(axis.y);
-                low = Math.max(low, mid - extent);
-                high = Math.min(high, mid + extent);
-              }
-            }
-            if (high > low) slots.merge(column(x, z), high, Math::max);
+            double high = faceHeight(box, x, z, true);
+            if (Double.isFinite(high)) slots.merge(column(x, z), high, Math::max);
           }
       }
     var points = new ArrayList<Vec3>();
@@ -515,6 +535,100 @@ public final class WhaleAttachmentTest {
     return ((long) x << 32) | (z & 0xffffffffL);
   }
 
+  private static void naturalMaterials(JsonObject layouts) throws IOException {
+    var processed = new TreeSet<String>();
+    for (var entry : layouts.entrySet()) {
+      String form = entry.getKey();
+      var layout = entry.getValue().getAsJsonObject();
+      for (var node : layout.getAsJsonArray("decorations")) {
+        var paint = node.getAsJsonObject();
+        String bone = paint.get("bone").getAsString();
+        if (!bone.startsWith("tail") && !bone.startsWith("flipper") && !bone.startsWith("pectoral"))
+          continue;
+        var material =
+            paint.has("slot")
+                ? layout.getAsJsonArray("slots").get(paint.get("slot").getAsInt()).getAsJsonObject()
+                : layout.getAsJsonObject(paint.get("role").getAsString());
+        for (var face : material.entrySet()) {
+          String id = face.getValue().getAsString();
+          if (id.matches(".*_(log|stem|wood|hyphae|planks)(_.+)?"))
+            processed.add(form + " " + bone + " " + id);
+        }
+      }
+      var textures = WhaleTextureComposer.requiredTextureIds(layout);
+      for (String id : textures) {
+        // Smooth basalt occurs around geodes. The hollow oak interior matches fallen logs.
+        if (id.equals("minecraft:block/smooth_basalt")
+            || (form.equals("rooted") && id.equals("minecraft:block/stripped_oak_log"))) continue;
+        String block = id.substring(id.lastIndexOf('/') + 1);
+        if (block.matches("(smooth|polished|cut|stripped)_.*")
+            || block.matches(
+                ".*_(planks|bricks?|wool|concrete|glass|stained_glass|glazed_terracotta)")
+            || block.matches("(packed_mud|glass|bricks|anvil|(?:iron|gold|copper|netherite)_block)")
+            || (block.endsWith("_terracotta")
+                && !block.matches("(white|orange|yellow|red|brown|light_gray)_terracotta"))
+            || (block.endsWith("_chalk") && !id.equals("natures_spirit:block/white_chalk")))
+          processed.add(form + " " + id);
+      }
+    }
+    if (!processed.isEmpty()) throw new AssertionError("Processed whale materials: " + processed);
+  }
+
+  private static void checkMine(List<Part> parts, WhaleMesh.Bone mesh) {
+    var bones = new ArrayList<WhaleMesh.Bone>();
+    bones.add(mesh);
+    bones.addAll(mesh.children());
+    int carts = 0, rails = 0, bushes = 0;
+    for (var bone : bones) {
+      var support =
+          parts.stream()
+              .filter(part -> part.name.equals(bone.name()))
+              .findFirst()
+              .orElseThrow()
+              .groups
+              .stream()
+              .flatMap(List::stream)
+              .toList();
+      for (var prop : bone.props()) {
+        Vec3 base = prop.base().scale(16);
+        if (prop.kind() == WhaleProp.Kind.DEAD_BUSH) bushes++;
+        else if (!bone.name().equals("body")
+            || base.x < -76
+            || base.x > -16
+            || base.y != 64
+            || base.z < -63
+            || base.z > -30) throw new AssertionError("Manufactured prop outside the mine " + prop);
+        if (prop.kind() == WhaleProp.Kind.MINECART) {
+          carts++;
+          for (int x = -10; x < 10; x++) {
+            var foot = prop.base().add((x + .5) / 16, 0, 0);
+            if (bone.props().stream()
+                .noneMatch(
+                    rail ->
+                        rail.kind() == WhaleProp.Kind.RAIL
+                            && rail.base().y == foot.y
+                            && rail.base().z == foot.z
+                            && Math.abs(rail.base().x - foot.x) < .5))
+              throw new AssertionError("Cart outside track " + foot);
+          }
+        } else {
+          if (prop.kind() == WhaleProp.Kind.RAIL) rails++;
+          int extent = prop.kind() == WhaleProp.Kind.RAIL ? 8 : 2;
+          for (int x = -extent; x < extent; x++)
+            for (int z = -extent; z < extent; z++) {
+              var point =
+                  new Vector3f(
+                      (float) base.x + x + .5F, (float) base.y - .25F, (float) base.z + z + .5F);
+              if (support.stream().noneMatch(box -> box.contains(point)))
+                throw new AssertionError("Missing support for " + prop + " at " + point);
+            }
+        }
+      }
+    }
+    if (carts != 1 || rails < 2 || bushes == 0)
+      throw new AssertionError("Incomplete badlands mine");
+  }
+
   private static void inventory(JsonObject layouts) throws IOException {
     var ids = new TreeSet<String>();
     for (var variant : WhaleVariant.values()) ids.add(variant.id());
@@ -541,10 +655,99 @@ public final class WhaleAttachmentTest {
           "Packaged whale geometry differs from registry: " + files + " vs " + ids);
   }
 
+  private static void checkStarfield(List<Part> parts, JsonObject layout) {
+    var palette =
+        Set.of(
+            "minecraft:block/end_stone",
+            "betterend:block/dense_snow",
+            "betterend:block/ancient_emerald_ice",
+            "betterend:block/dense_emerald_ice",
+            "betterend:block/emerald_ice");
+    if (!WhaleTextureComposer.requiredTextureIds(layout).equals(palette))
+      throw new AssertionError("Starfield surfaces differ from the biome");
+    var rays =
+        parts.stream()
+            .filter(part -> part.name.equals("body"))
+            .flatMap(part -> part.groups.stream())
+            .flatMap(List::stream)
+            .map(box -> box.axes[1])
+            .toList();
+    // Flat spokes have coplanar directions even when their plane is tilted.
+    var normal = new Vector3f();
+    for (var a : rays)
+      for (var b : rays) {
+        a.cross(b, normal);
+        if (normal.lengthSquared() < .25F) continue;
+        for (var c : rays) if (Math.abs(c.dot(normal)) > .5F) return;
+      }
+    throw new AssertionError("Starfield rays lie in one plane");
+  }
+
+  private static void checkCanopy() {
+    var sheet = new Pixels(32, 32, new int[1024]);
+    for (int i = 0; i < 1024; i++) sheet.argb()[i] = 0xff000000 | i;
+    if (WhaleTextureComposer.blockFace(sheet, "minecraft:block/leaves") != sheet)
+      throw new AssertionError("An ordinary HD leaf tile must retain its full extent");
+    for (String model : List.of("betterleaves:block/leaves", "betterleaves:block/leaves_notint")) {
+      var tile = WhaleTextureComposer.blockFace(sheet, model);
+      for (int x = 0; x < 16; x++)
+        for (int y = 0; y < 16; y++)
+          if (WhaleTextureComposer.sample(tile, x, y) != sheet.get(x + 8, y + 8))
+            throw new AssertionError("Wrong block UVs for " + model);
+    }
+
+    // A branch meets the lower face away from the centre, a second leaf meets
+    // the mirrored side. Neither seam may punch a hole in the outside of the crown.
+    var geometry =
+        JsonParser.parseString(
+                """
+        {"minecraft:geometry":[{"bones":[{"name":"body","cubes":[
+          {"origin":[0,0,0],"size":[16,16,16],"uv":[0,0]},
+          {"origin":[3,-5,2],"size":[6,5,4],"uv":[80,0]},
+          {"origin":[-4,4,7],"size":[4,8,6],"uv":[120,0]}
+        ]}]}]}
+        """)
+            .getAsJsonObject();
+    var layout =
+        JsonParser.parseString(
+                """
+        {"schema":2,"variety":"tree","slots":[],"eyes":[],
+          "decorations":[{"bone":"body","cube":0,"role":"growth"},
+                         {"bone":"body","cube":1,"role":"skin"},
+                         {"bone":"body","cube":2,"role":"growth"}]}
+        """)
+            .getAsJsonObject();
+    for (String role : List.of("skin", "growth", "edge", "coat")) {
+      var surface = new JsonObject();
+      for (String face : List.of("top", "bottom", "side"))
+        surface.addProperty(face, role.equals("growth") ? "leaves" : "trunk");
+      layout.add(role, surface);
+    }
+    var leaves = new Pixels(16, 16, new int[256]);
+    java.util.Arrays.fill(leaves.argb(), 0xff83bf45);
+    leaves.argb()[0] = 0;
+    var atlas =
+        WhaleTextureComposer.compose(
+            "tree", geometry, layout, Map.of("leaves", leaves, "trunk", sheet));
+    for (int x = 0; x < 16; x++)
+      for (int z = 0; z < 16; z++) {
+        boolean branch = x >= 3 && x < 9 && z >= 2 && z < 6;
+        if (atlas.get(32 + x, 15 - z) != (branch ? 0 : leaves.get(x, z)))
+          throw new AssertionError("Wrong branch cutout at " + x + "," + z);
+        boolean neighbor = z >= 7 && z < 13 && x >= 4 && x < 12;
+        if (atlas.get(15 - z, 16 + x) != (neighbor ? 0 : leaves.get(z, x)))
+          throw new AssertionError("Wrong side cutout at " + x + "," + z);
+      }
+    if (atlas.get(84, 0) == 0 || atlas.get(130, 6) != 0)
+      throw new AssertionError("Missing trunk or duplicate leaf seam");
+  }
+
   public static void main(String[] args) throws IOException {
+    checkCanopy();
     // A replacement block model can use a cut-up atlas even at the original resolution.
     var layouts = read("whales/material_layout.json");
     inventory(layouts);
+    naturalMaterials(layouts);
     var replacement = new Pixels(16, 16, new int[256]);
     java.util.Arrays.fill(replacement.argb(), 0, 128, 0xff85a640);
     var materials =
@@ -560,6 +763,8 @@ public final class WhaleAttachmentTest {
       var geometry = read("geo/whales/" + form.id() + ".geo.json");
       var parts = parts(geometry);
       var layout = layouts.getAsJsonObject(form.id());
+      if (form.id().equals("ice_starfield")) checkStarfield(parts, layout);
+      if (form == WhaleVariant.BADLANDS) checkMine(parts, WhaleMesh.bake(geometry));
       var atlas = WhaleTextureComposer.compose(form.id(), geometry, layout, materials);
       var clip = read("animations/whales/" + form.swimClip() + ".animation.json");
       var swim = WhaleSwim.read(clip);

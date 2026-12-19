@@ -2,6 +2,22 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.1.0.alpha.6
+
+- The Mods screen now shows the Sky Fauna icon.
+- Endurance 0.4.0 chains follow the contours of moving whales.
+- Coal and magma veins now stop short of the eyes on stone and lava whales.
+- Added whales to mangrove swamps, cherry groves, badlands and soul sand valleys. Cherry blossom whales shed petals as they turn.
+- Nature’s Spirit adds wisteria and redwood whales. BetterEnd adds ice star, umbrella tree and amber whales. BetterNether adds anchor tree and bone reef whales.
+- Habitat whales have distinct fins, tails and back profiles. Tree crowns keep their leaf patterns with Better Leaves, and branches no longer share a visible face with the leaves.
+- Mangrove roots fork toward the jaw and curl below a fin. Younger trees and drifts of petals cover the cherry whale’s back.
+- The badlands whale carries a mine with an empty minecart, rails and dead bushes. They use Minecraft’s models and the active resource pack. The cart is scenery and cannot be ridden or looted.
+- Players keep their footing on moving whales when crossing ledges, hollows and fin joints. Collision follows the lower jaw as the whale sings.
+- With Endurance 0.4.0, grappling hooks catch moving whales. Reeling in at a clear edge lets the player climb aboard.
+- Ice stars now grow in clusters of emerald ice on end stone. Wisteria trails over the shoulders, and the anchor whale carries smaller trees under its belly.
+- Whales from optional biomes, including chalk whales, now appear only with their habitat mod. When that mod is removed, existing whales take the stone form until it returns.
+- Sky Fauna now registers all five whale habitats with BetterEnd automatically. Installing or updating Sky Fauna can change the distribution of BetterEnd biomes in newly generated End chunks. Existing chunks keep their terrain.
+
 ## 0.1.0.alpha.5
 
 - Sky whales keep swimming in the same direction until they have room to turn or encounter another obstacle. This fixes repeated sideways rocking near structures.

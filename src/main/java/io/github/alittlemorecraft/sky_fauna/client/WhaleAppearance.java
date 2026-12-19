@@ -29,20 +29,6 @@ import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 @EventBusSubscriber(modid = "sky_fauna", value = Dist.CLIENT)
 public final class WhaleAppearance
     extends SimplePreparableReloadListener<Map<WhaleVariant, WhaleAppearance.Prepared>> {
-  private static final Map<String, String> VANILLA_EQUIVALENTS =
-      Map.ofEntries(
-          Map.entry("natures_spirit:block/white_chalk", "calcite"),
-          Map.entry("betterend:block/aurora_crystal", "amethyst_block"),
-          Map.entry("betterend:block/crystal_moss_side", "moss_block"),
-          Map.entry("betterend:block/crystal_moss_top", "moss_block"),
-          Map.entry("betterend:block/end_moss_top", "moss_block"),
-          Map.entry("betterend:block/flavolite", "end_stone"),
-          Map.entry("betterend:block/violecite", "purple_terracotta"),
-          Map.entry("betterend:block/mossy_glowshroom_cap", "warped_wart_block"),
-          Map.entry("betterend:block/mossy_glowshroom_cap_transition", "warped_wart_block"),
-          Map.entry("betterend:block/mossy_glowshroom_hymenophore_1", "shroomlight"),
-          Map.entry("betterend:block/mossy_glowshroom_log_side", "warped_stem"),
-          Map.entry("betterend:block/mossy_glowshroom_log_top", "warped_stem_top"));
   private static volatile Map<WhaleVariant, Artwork> artwork = Map.of();
 
   @SubscribeEvent
@@ -59,6 +45,9 @@ public final class WhaleAppearance
       ResourceManager resources, ProfilerFiller profiler) {
     try {
       var layouts = readJson(resources, id("whales/material_layout.json"));
+      for (var form : WhaleVariant.values()) {
+        if (!form.providerInstalled()) layouts.remove(form.id());
+      }
       var vanilla = Minecraft.getInstance().getVanillaPackResources().asProvider();
       var materials =
           WhaleTextureComposer.loadMaterials(
@@ -66,6 +55,7 @@ public final class WhaleAppearance
       var swimming = new HashMap<String, WhaleSwim>();
       var prepared = new EnumMap<WhaleVariant, Prepared>(WhaleVariant.class);
       for (var variant : WhaleVariant.values()) {
+        if (!variant.providerInstalled()) continue;
         var layout = layouts.getAsJsonObject(variant.id());
         String family = variant.swimClip();
         if (!swimming.containsKey(family))
@@ -130,7 +120,7 @@ public final class WhaleAppearance
     return ResourceLocation.fromNamespaceAndPath("sky_fauna", path);
   }
 
-  private static JsonObject readJson(ResourceManager resources, ResourceLocation id)
+  private static JsonObject readJson(ResourceProvider resources, ResourceLocation id)
       throws IOException {
     try (var reader = new InputStreamReader(resources.open(id), StandardCharsets.UTF_8)) {
       return JsonParser.parseReader(reader).getAsJsonObject();
@@ -140,9 +130,6 @@ public final class WhaleAppearance
   private static Pixels readPixels(ResourceProvider resources, String material) throws IOException {
     var location = ResourceLocation.parse(material);
     var texture = location.withPath("textures/" + location.getPath() + ".png");
-    var fallback = VANILLA_EQUIVALENTS.get(material);
-    if (fallback != null && resources.getResource(texture).isEmpty())
-      texture = ResourceLocation.withDefaultNamespace("textures/block/" + fallback + ".png");
     try (var input = resources.open(texture);
         NativeImage image = NativeImage.read(input)) {
       int[] pixels = new int[Math.multiplyExact(image.getWidth(), image.getHeight())];
@@ -156,7 +143,19 @@ public final class WhaleAppearance
                   | FastColor.ABGR32.blue(color);
         }
       }
-      return new Pixels(image.getWidth(), image.getHeight(), pixels);
+      var sheet = new Pixels(image.getWidth(), image.getHeight(), pixels);
+      if (!material.endsWith("_leaves") || sheet.width() < 32) return sheet;
+      var model = location.withPath("models/" + location.getPath() + ".json");
+      var definition = resources.getResource(model);
+      if (definition.isEmpty()
+          || !definition
+              .get()
+              .sourcePackId()
+              .equals(resources.getResourceOrThrow(texture).sourcePackId())) return sheet;
+      var json = readJson(resources, model);
+      return json.has("parent")
+          ? WhaleTextureComposer.blockFace(sheet, json.get("parent").getAsString())
+          : sheet;
     }
   }
 

@@ -63,6 +63,7 @@ val metadata =
     ("mod_version" to version.toString())
 
 tasks.processResources {
+  from("publishing/modrinth/icon.png") { rename { "logo.png" } }
   inputs.properties(metadata)
   filesMatching("META-INF/neoforge.mods.toml") { expand(metadata) }
 }
@@ -125,4 +126,13 @@ val whaleEscape =
     maxHeapSize = "128m"
   }
 
-tasks.check { dependsOn(whaleAttachments, whaleWalking, whaleEscape) }
+val whaleHabitats =
+  tasks.register<JavaExec>("whaleHabitats") {
+    group = "verification"
+    dependsOn(tasks.named(regression.classesTaskName))
+    classpath = regression.runtimeClasspath
+    mainClass = "io.github.alittlemorecraft.sky_fauna.WhaleHabitatTest"
+    maxHeapSize = "128m"
+  }
+
+tasks.check { dependsOn(whaleAttachments, whaleWalking, whaleEscape, whaleHabitats) }

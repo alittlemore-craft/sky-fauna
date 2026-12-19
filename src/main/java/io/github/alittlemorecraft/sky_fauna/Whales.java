@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
@@ -59,7 +60,9 @@ public final class Whales {
   /** Optional world-provider rules, installed before a server starts. */
   public interface Environment {
     default boolean enabled(ServerLevel level) {
-      return level.dimension() == Level.OVERWORLD;
+      return level.dimension() == Level.OVERWORLD
+          || level.dimension() == Level.NETHER
+          || (level.dimension() == Level.END && WhaleVariant.END_CRYSTAL.providerInstalled());
     }
 
     default int despawnRadius(ServerLevel level) {
@@ -99,13 +102,20 @@ public final class Whales {
 
     default @Nullable WhaleVariant variantAt(
         ServerLevel level, BlockPos site, ServerPlayer player) {
-      if (level.getHeight(Heightmap.Types.WORLD_SURFACE, site.getX(), site.getZ())
-          > site.getY() - 3) return null;
-      var biome = level.getBiome(site);
+      if (!level.isLoaded(site)) return null;
+      if (level.dimension() == Level.NETHER) return netherAt(level, site);
+      int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, site.getX(), site.getZ());
+      if (surface > site.getY() - 3 || surface <= level.getMinBuildHeight()) return null;
+      var biome = level.getBiome(site.atY(surface - 1));
+      var local = WhaleVariant.forBiome(biome);
+      if (level.dimension() == Level.END) {
+        return local != null && local.isEndForm() && local.available(level) ? local : null;
+      }
+      if (local != null && local.available(level)) return local;
       if (biome.is(Biomes.FROZEN_OCEAN) || biome.is(Biomes.DEEP_FROZEN_OCEAN))
         return WhaleVariant.SNOW;
       if (biome.is(BiomeTags.IS_OCEAN)) return WhaleVariant.REEF;
-      if (biome.is(BiomeTags.IS_BADLANDS) || biome.is(Biomes.DESERT)) return WhaleVariant.SANDSTONE;
+      if (biome.is(Biomes.DESERT)) return WhaleVariant.SANDSTONE;
       if (biome.is(Biomes.STONY_PEAKS)) return WhaleVariant.GRANITE;
       if (biome.is(BiomeTags.IS_MOUNTAIN) || biome.is(Biomes.SNOWY_PLAINS))
         return WhaleVariant.SNOW;
@@ -113,7 +123,7 @@ public final class Whales {
       if (biome.is(Biomes.FLOWER_FOREST) || biome.is(Biomes.SWAMP)) return WhaleVariant.MOSS;
       if (biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_JUNGLE))
         return WhaleVariant.ROOTED;
-      if (biome.is(Biomes.STONY_SHORE)) return WhaleVariant.CHALK;
+      if (biome.is(Biomes.STONY_SHORE)) return WhaleVariant.STONE;
       return player.getRandom().nextBoolean() ? WhaleVariant.STONE : WhaleVariant.CLOUD;
     }
 
@@ -131,6 +141,28 @@ public final class Whales {
   }
 
   private Whales() {}
+
+  private static int netherRoof(ServerLevel level) {
+    return level.getMinBuildHeight() + level.dimensionType().logicalHeight();
+  }
+
+  // The Nether surface height is the roof. Inspect only the loaded column beneath the flight.
+  private static @Nullable WhaleVariant netherAt(ServerLevel level, BlockPos site) {
+    if (site.getY() >= netherRoof(level)) return null;
+    var cursor = site.mutable();
+    int floor = Math.max(level.getMinBuildHeight(), site.getY() - 64);
+    for (; cursor.getY() >= floor; cursor.move(0, -1, 0)) {
+      var state = level.getBlockState(cursor);
+      if (state.isAir()) continue;
+      var biome = level.getBiome(cursor);
+      var form = WhaleVariant.forBiome(biome);
+      if (form != null && form.available(level)) return form;
+      if (state.getFluidState().is(FluidTags.LAVA) && state.getFluidState().isSource())
+        return WhaleVariant.LAVA;
+      return biome.is(Biomes.BASALT_DELTAS) ? WhaleVariant.BASALT : null;
+    }
+    return null;
+  }
 
   public static void register(IEventBus bus) {
     TYPES.register(bus);
@@ -211,7 +243,7 @@ public final class Whales {
           || !level.isNaturalSpawningAllowed(site)
           || !level.areEntitiesLoaded(ChunkPos.asLong(site))) continue;
       WhaleVariant variant = environment.variantAt(level, site, player);
-      if (variant == null) continue;
+      if (variant == null || !variant.available(level)) continue;
       float heading = random.nextFloat() * 360;
       var whale = SKY_WHALE.get().create(level);
       if (whale == null) return null;
@@ -249,6 +281,7 @@ public final class Whales {
     AABB padded = bounds.inflate(0.25);
     if (padded.minY < level.getMinBuildHeight()
         || padded.maxY > level.getMaxBuildHeight()
+        || (level.dimension() == Level.NETHER && padded.maxY > netherRoof(level))
         || !level.getWorldBorder().isWithinBounds(padded)) return false;
     for (int x = SectionPos.blockToSectionCoord(Mth.floor(padded.minX) - 1);
         x <= SectionPos.blockToSectionCoord(Mth.ceil(padded.maxX) + 1);

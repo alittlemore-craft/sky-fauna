@@ -1,0 +1,30 @@
+{
+  "biome_tags": [
+    "sky_fauna:end_whale_habitats"
+  ],
+  "predicate": {
+    "type": "wover:or",
+    "predicates": [
+      {
+        "type": "wover:is_biome",
+        "biome_key": "betterend:amber_land"
+      },
+      {
+        "type": "wover:is_biome",
+        "biome_key": "betterend:crystal_mountains"
+      },
+      {
+        "type": "wover:is_biome",
+        "biome_key": "betterend:foggy_mushroomland"
+      },
+      {
+        "type": "wover:is_biome",
+        "biome_key": "betterend:umbrella_jungle"
+      },
+      {
+        "type": "wover:is_biome",
+        "biome_key": "betterend:ice_starfield"
+      }
+    ]
+  }
+}

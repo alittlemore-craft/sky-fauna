@@ -15,6 +15,42 @@ public final class WhaleFootingTest {
     return WhaleBack.of(form).frame(Vec3.ZERO, 0, 1, 0, Vec3.ZERO, 0);
   }
 
+  private static void chainContacts(WhaleVariant form) {
+    var body = WhaleBack.of(form);
+    for (int turn : new int[] {0, -6, 6}) {
+      var velocity = new Vec3(.18, .07, 0);
+      var frame = body.frame(velocity, 180 + turn, 1, 1.35, velocity, turn);
+      var pose = new WhaleSurfaces.Pose(frame);
+      var center = frame.world(0, new Vec3(0, 4, -2));
+      var top = frame.world(0, new Vec3(0, 20, -2));
+      var bottom = frame.world(0, new Vec3(0, -10, -2));
+      var side = frame.world(0, new Vec3(13, 4, -2));
+      var leftFin =
+          frame.hulls().stream().filter(hull -> hull.part() == 5).findFirst().orElseThrow();
+      var fin = new Vec3(leftFin.center().x, leftFin.center().y, leftFin.center().z);
+      crossing(form, pose, side, center);
+      crossing(form, pose, top, bottom);
+      crossing(form, pose, bottom, top);
+      crossing(form, pose, fin.add(0, 5, 0), fin);
+    }
+  }
+
+  private static void crossing(WhaleVariant form, WhaleSurfaces.Pose pose, Vec3 origin, Vec3 end) {
+    var hit = pose.clip(origin, end);
+    require(hit != null, form + " missing surface from " + origin);
+    var cube = hit.solid();
+    var local = cube.local(hit.position());
+    require(cube.world(local).distanceToSqr(hit.position()) < 1e-12, form + " cube transform");
+    require(
+        cube.box().inflate(1e-5).contains(local) && !cube.box().deflate(1e-5).contains(local),
+        form + " cube boundary");
+    require(pose.contains(hit.position().subtract(hit.normal().scale(.001))), form + " inside");
+    require(
+        pose.sweepBlocked(
+            origin, origin, end, (box, start, bend, target) -> box.clip(start, target).isPresent()),
+        form + " swept cube");
+  }
+
   private static void turns(WhaleVariant form) {
     var frame = still(form);
     var start = new Vec3(.55, 17, -3.5);
@@ -23,12 +59,33 @@ public final class WhaleFootingTest {
         position.y > 4 && position.y < 12 && PLAYER.supported(frame, position, .001),
         form + " landing");
     var anchor = frame.relative(position);
+    var materialPoint = position;
     for (int tick = 1; tick <= 120; tick++) {
       var motion = new Vec3(.18, .07, 0);
       var next = frame.back().frame(motion.scale(tick), tick * 12, 1, tick * .05, motion, 12);
+      var previous = frame.relative(position);
       position = position.add(PLAYER.carry(frame, next, position, true));
       require(PLAYER.supported(next, position, .001), form + " lost footing at " + tick);
-      require(next.relative(position).distance(anchor) < 1e-5, form + " drifted at " + tick);
+      materialPoint = frame.carry(next, 0, materialPoint);
+      require(
+          next.relative(materialPoint).distance(anchor) < 1e-5, form + " moving anchor at " + tick);
+      // A banked ledge can meet an upright corner. Allow a lateral correction
+      // only when the same stance at the old coordinates would be invalid.
+      var local = next.relative(position);
+      var planted = next.world(0, new Vec3(previous.x, local.y, previous.z));
+      if (PLAYER.supported(next, planted, 1e-6))
+        require(
+            Math.hypot(local.x - previous.x, local.z - previous.z) < 1e-5,
+            form + " drifted on clear ground at " + tick + " from " + previous + " to " + local);
+      require(
+          Math.hypot(local.x - anchor.x, local.z - anchor.z) < PLAYER.radius(),
+          form
+              + " moved off the original foothold at "
+              + tick
+              + " from "
+              + anchor
+              + " to "
+              + local);
       frame = next;
     }
   }
@@ -89,13 +146,17 @@ public final class WhaleFootingTest {
   }
 
   public static void main(String[] args) throws IOException {
+    WhaleMovementTest.run();
     joint(WhaleVariant.STONE, -3.5, -3.25);
     joint(WhaleVariant.ROOTED, -3.5, -3.25);
     joint(WhaleVariant.GRANITE, 2.25, -3.75);
     joint(WhaleVariant.CHALK, -1.5, -3.75);
     joint(WhaleVariant.MOSS, -4, -1.75);
+    for (var form : WhaleVariant.values()) {
+      turns(form);
+      chainContacts(form);
+    }
     surface();
-    for (var form : WhaleVariant.values()) turns(form);
     var granite = still(WhaleVariant.GRANITE);
     var under = new Vec3(2.8, 6, .8);
     require(

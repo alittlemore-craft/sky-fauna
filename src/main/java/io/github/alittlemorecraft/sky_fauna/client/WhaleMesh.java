@@ -4,11 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.alittlemorecraft.sky_fauna.WhaleProp;
 import io.github.alittlemorecraft.sky_fauna.WhaleSwim;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
@@ -39,6 +41,7 @@ final class WhaleMesh {
               point(raw.getAsJsonArray("pivot")),
               sway,
               List.copyOf(faces),
+              WhaleProp.read(raw),
               new ArrayList<>()));
     }
     for (var value : geometry.getAsJsonArray("bones")) {
@@ -126,18 +129,31 @@ final class WhaleMesh {
     }
   }
 
-  record Bone(String name, Vector3f pivot, boolean sway, List<Face> faces, List<Bone> children) {
-    void render(
+  record Bone(
+      String name,
+      Vector3f pivot,
+      boolean sway,
+      List<Face> faces,
+      List<WhaleProp> props,
+      List<Bone> children) {
+    // Emit native models after finishing the whale's vertex buffer. Changing
+    // render types during the face traversal would invalidate that buffer.
+    void renderMine(
         PoseStack poses,
-        VertexConsumer vertices,
+        MultiBufferSource buffers,
         WhaleSwim animation,
         WhaleSwim.Frame frame,
-        int light,
-        int overlay) {
-      var bone = animation.pose(name, frame);
-      // The blink tracks hide open lids with zero height.
-      if (bone != null && bone.scale().y == 0) return;
+        WhaleMine mine,
+        int light) {
+      if (props.isEmpty()) return;
       poses.pushPose();
+      applyPose(poses, animation.pose(name, frame));
+      for (var prop : props) mine.render(prop, poses, buffers, light);
+      for (var child : children) child.renderMine(poses, buffers, animation, frame, mine, light);
+      poses.popPose();
+    }
+
+    private void applyPose(PoseStack poses, WhaleSwim.Pose bone) {
       poses.translate(pivot.x, pivot.y, pivot.z);
       if (bone != null) {
         var rotation = quaternion(bone.rotation());
@@ -152,6 +168,20 @@ final class WhaleMesh {
         }
       }
       poses.translate(-pivot.x, -pivot.y, -pivot.z);
+    }
+
+    void render(
+        PoseStack poses,
+        VertexConsumer vertices,
+        WhaleSwim animation,
+        WhaleSwim.Frame frame,
+        int light,
+        int overlay) {
+      var bone = animation.pose(name, frame);
+      // The blink tracks hide open lids with zero height.
+      if (bone != null && bone.scale().y == 0) return;
+      poses.pushPose();
+      applyPose(poses, bone);
       var pose = poses.last();
       for (var face : faces) face.draw(pose, vertices, light, overlay);
       for (var child : children) child.render(poses, vertices, animation, frame, light, overlay);

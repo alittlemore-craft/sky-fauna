@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
 /** Collision geometry follows the same bone hierarchy and animation as the rendered whale. */
@@ -94,12 +95,33 @@ final class WhaleBack {
       var half = vector(cube, "size").div(32);
       if (half.x * half.y * half.z == 0) continue;
       var center = point(cube, "origin").add(-half.x, half.y, half.z);
-      var transform = new Matrix4d();
-      if (cube.has("rotation")) rotate(transform, point(cube, "pivot"), vector(cube, "rotation"));
-      solids.add(Solid.create(center, half, transform));
+      Matrix4d transform = null;
+      if (cube.has("rotation")) {
+        transform = rotate(new Matrix4d(), point(cube, "pivot"), vector(cube, "rotation"));
+        transform.transformPosition(center);
+      }
+      solids.add(new Solid(center, half, transform));
+    }
+    for (var prop : WhaleProp.read(body)) {
+      if (prop.kind() != WhaleProp.Kind.MINECART) continue;
+      // Native empty minecart: base, end panels and side panels in model pixels.
+      Vec3 base = prop.base();
+      solids.add(panel(base, 0, 3, 0, 10, 1, 8));
+      for (int sign : new int[] {-1, 1}) {
+        solids.add(panel(base, 9 * sign, 8, 0, 1, 4, 8));
+        solids.add(panel(base, 0, 8, 7 * sign, 8, 4, 1));
+      }
     }
     return solids;
   }
+
+  private static Solid panel(
+      Vec3 base, double x, double y, double z, double dx, double dy, double dz) {
+    var center = new Vector3d(x, y, z).div(16).add(base.x, base.y, base.z);
+    return new Solid(center, new Vector3d(dx, dy, dz).div(16), null);
+  }
+
+  private record Solid(Vector3d center, Vector3d half, Matrix4d rotation) {}
 
   private record Part(Matrix4d world, Matrix4d local) {
     Vector3d relative(Vec3 p) {
@@ -107,31 +129,156 @@ final class WhaleBack {
     }
   }
 
-  record Frame(WhaleBack back, List<Part> parts, double scale) {
+  static final class Frame {
+    private final WhaleBack back;
+    private final List<Part> parts;
+    private List<WhaleHull> hulls;
+
+    Frame(WhaleBack back, List<Part> parts) {
+      this.back = back;
+      this.parts = parts;
+    }
+
+    WhaleBack back() {
+      return back;
+    }
+
+    boolean valid(int part) {
+      return part >= 0 && part < parts.size();
+    }
+
     Vector3d relative(Vec3 point) {
       return parts.getFirst().relative(point);
     }
 
-    Vec3 carry(Frame next, int part, Vec3 point) {
-      var p = next.parts.get(part).world.transformPosition(parts.get(part).relative(point));
+    Vec3 local(int part, Vec3 point) {
+      var p = parts.get(part).relative(point);
       return new Vec3(p.x, p.y, p.z);
     }
 
-    Contact contact(Vec3 feet, double radius, double height, double limit) {
-      var contact = new Contact(limit);
+    Vec3 world(int part, Vec3 point) {
+      var p = parts.get(part).world.transformPosition(new Vector3d(point.x, point.y, point.z));
+      return new Vec3(p.x, p.y, p.z);
+    }
+
+    Quaternionf orientation(int part) {
+      return parts.get(part).world.getUnnormalizedRotation(new Quaternionf());
+    }
+
+    Vec3 carry(Frame next, int part, Vec3 point) {
+      return next.world(part, local(part, point));
+    }
+
+    List<WhaleHull> hulls() {
+      if (hulls != null) return hulls;
+      hulls = new ArrayList<>();
       for (int i = 0; i < parts.size(); i++) {
-        var part = parts.get(i);
-        var pos = part.relative(feet);
-        var up = part.local.transformDirection(new Vector3d(0, 1, 0));
-        for (var solid : back.bones.get(i).solids)
-          solid.intersect(pos, up, radius / scale, height / scale, i, contact);
+        var world = parts.get(i).world;
+        if (back.bones.get(i).solids.isEmpty()) continue;
+        var basis = new WhaleHull.Basis(world);
+        for (var solid : back.bones.get(i).solids) {
+          var shape =
+              solid.rotation == null
+                  ? basis
+                  : new WhaleHull.Basis(world.mul(solid.rotation, new Matrix4d()));
+          hulls.add(
+              new WhaleHull(
+                  i, world.transformPosition(solid.center, new Vector3d()), solid.half, shape));
+        }
+      }
+      return hulls;
+    }
+
+    Contact contact(Vec3 feet, double radius, double height, double limit) {
+      return contact(feet, new Vec3(0, 1, 0), radius, height, limit);
+    }
+
+    Contact contact(Vec3 feet, Vec3 axis, double radius, double height, double limit) {
+      var contact = new Contact(limit);
+      var cast = new WhaleHull.Cast(feet, axis, radius, height);
+      for (var hull : hulls()) {
+        if (hull.intersect(cast, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY))
+          contact.include(cast.low, cast.high, hull.part());
       }
       return contact;
+    }
+
+    // For each animated part, express last tick's player in this tick's frame.
+    // The relative sweep also catches a fast fin that ends beyond the player.
+    Vec3 push(Frame previous, Vec3 feet, double radius, double height) {
+      int part = -1;
+      WhaleHull.Cast cast = null;
+      var center = feet.add(0, height * .5, 0);
+      Vec3 push = Vec3.ZERO;
+      for (var hull : hulls()) {
+        if (part != hull.part()) {
+          part = hull.part();
+          var start = previous.carry(this, part, center).add(0, -height * .5, 0);
+          cast = new WhaleHull.Cast(start, feet.subtract(start), radius, height);
+        }
+        if (!hull.intersect(cast, 0, 1) || cast.low < -EPS) continue;
+        double remaining =
+            -cast.motion.dot(cast.incoming) * (1 - cast.low) - push.dot(cast.incoming);
+        if (remaining > 0) push = push.add(cast.incoming.scale(remaining));
+      }
+      return push;
+    }
+
+    // A network adjustment or rotating joint can put the player inside multiple
+    // solids at once. Exit their connected interval through the nearest free side.
+    Vec3 escape(Vec3 feet, double radius, double height) {
+      double nearest = Double.POSITIVE_INFINITY;
+      Vec3 safe = feet;
+      for (var direction :
+          List.of(
+              new Vec3(0, 1, 0),
+              new Vec3(-1, 0, 0),
+              new Vec3(1, 0, 0),
+              new Vec3(0, 0, -1),
+              new Vec3(0, 0, 1),
+              new Vec3(0, -1, 0))) {
+        var cast = new WhaleHull.Cast(feet, direction, radius, height);
+        double distance = 0;
+        double start;
+        do {
+          start = distance;
+          for (var hull : hulls()) {
+            if (hull.intersect(cast, 0, nearest) && cast.low < distance - EPS)
+              distance = Math.max(distance, cast.high);
+          }
+        } while (start < distance && distance < nearest);
+        if (distance < nearest) {
+          nearest = distance;
+          safe = feet.add(direction.scale(distance));
+          if (distance == 0) return safe;
+        }
+      }
+      return safe;
+    }
+
+    WhaleHull.Cast sweep(Vec3 feet, Vec3 motion, double radius, double height) {
+      var cast = new WhaleHull.Cast(feet, motion, radius, height);
+      for (var hull : hulls()) {
+        if (hull.intersect(cast, 0, cast.fraction)
+            && cast.low >= -EPS
+            && cast.low < cast.fraction) {
+          cast.fraction = Math.max(0, cast.low);
+          cast.hull = hull;
+          cast.part = hull.part();
+          cast.normal = cast.incoming;
+        }
+      }
+      return cast;
     }
   }
 
   Frame frame(Vec3 origin, float yaw, double scale, double time, Vec3 motion, double turn) {
-    var sample = swim.frame(time, motion.horizontalDistance(), motion.y, turn);
+    return frame(origin, yaw, scale, time, motion, turn, 0);
+  }
+
+  Frame frame(
+      Vec3 origin, float yaw, double scale, double time, Vec3 motion, double turn, float song) {
+    var sample = swim.frame(time, motion.horizontalDistance(), motion.y, turn, song);
     var root =
         new Matrix4d()
             .translation(origin.x, origin.y, origin.z)
@@ -141,65 +288,17 @@ final class WhaleBack {
     for (var bone : bones) {
       var world = new Matrix4d(bone.parent < 0 ? root : parts.get(bone.parent).world);
       var pose = swim.pose(bone.name, sample);
-      if (pose != null) rotate(world, bone.pivot, new Vector3d(pose.rotation()));
+      if (pose != null) {
+        rotate(world, bone.pivot, new Vector3d(pose.rotation()));
+        var size = pose.scale();
+        world
+            .translate(bone.pivot)
+            .scale(size.x, size.y, size.z)
+            .translate(-bone.pivot.x, -bone.pivot.y, -bone.pivot.z);
+      }
       parts.add(new Part(world, world.invert(new Matrix4d())));
     }
-    return new Frame(this, parts, scale);
-  }
-
-  // Each separating axis bounds the interval of foot heights that intersects this solid.
-  private record Axis(Vector3d normal, double extent) {}
-
-  private record Solid(Vector3d center, Vector3d bounds, List<Axis> axes) {
-    static Solid create(Vector3d center, Vector3d half, Matrix4d rotation) {
-      var basis = List.of(new Vector3d(1, 0, 0), new Vector3d(0, 1, 0), new Vector3d(0, 0, 1));
-      var sides = basis.stream().map(v -> rotation.transformDirection(v, new Vector3d())).toList();
-      var normals = new ArrayList<>(basis);
-      if (!basis.equals(sides)) {
-        normals.addAll(sides);
-        for (var a : basis)
-          for (var b : sides) {
-            var cross = a.cross(b, new Vector3d());
-            if (cross.lengthSquared() > EPS * EPS) normals.add(cross.normalize());
-          }
-      }
-      var axes = new ArrayList<Axis>();
-      for (var n : normals) {
-        double radius = 0;
-        for (int i = 0; i < 3; i++) radius += half.get(i) * Math.abs(n.dot(sides.get(i)));
-        axes.add(new Axis(n, radius));
-      }
-      var bounds = new Vector3d(axes.get(0).extent, axes.get(1).extent, axes.get(2).extent);
-      return new Solid(rotation.transformPosition(center), bounds, axes);
-    }
-
-    void intersect(
-        Vector3d feet, Vector3d up, double radius, double height, int part, Contact hit) {
-      // Cast along world Y, which has horizontal components in the banked bone's frame.
-      double dx = feet.x - center.x, dy = feet.y + height * .5 - center.y, dz = feet.z - center.z;
-      double mid = -dy / up.y, span = (bounds.y + height * .5) / up.y;
-      double low = mid - span, high = mid + span;
-      if (Math.abs(dx + mid * up.x) > bounds.x + radius + span * Math.abs(up.x)
-          || Math.abs(dz + mid * up.z) > bounds.z + radius + span * Math.abs(up.z)) return;
-      for (int i = 0; i < axes.size(); i++) {
-        if (i == 1) continue;
-        var axis = axes.get(i);
-        var n = axis.normal;
-        double extent =
-            axis.extent + radius * (Math.abs(n.x) + Math.abs(n.z)) + height * .5 * Math.abs(n.y);
-        double offset = n.x * dx + n.y * dy + n.z * dz;
-        double slope = n.dot(up);
-        if (Math.abs(slope) < 1e-9) {
-          if (Math.abs(offset) >= extent - EPS) return;
-        } else {
-          double middle = -offset / slope, range = extent / Math.abs(slope);
-          low = Math.max(low, middle - range);
-          high = Math.min(high, middle + range);
-          if (high <= low + EPS) return;
-        }
-      }
-      hit.include(low, high, part);
-    }
+    return new Frame(this, parts);
   }
 
   static final class Contact {

@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.sky_fauna;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -12,10 +13,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.FlyingMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -81,6 +84,11 @@ public final class SkyWhale extends FlyingMob {
   }
 
   public WhaleVariant getVariant() {
+    var form = savedVariant();
+    return form.available(level()) ? form : WhaleVariant.STONE;
+  }
+
+  private WhaleVariant savedVariant() {
     return WhaleVariant.fromIndex(entityData.get(FORM));
   }
 
@@ -113,6 +121,18 @@ public final class SkyWhale extends FlyingMob {
 
   public boolean countsAsEncounter() {
     return isAlive() && !getTags().contains(PREVIEW_TAG);
+  }
+
+  // The main entity box also spans empty space under the belly. Only the
+  // animated hull should push a player, regardless of which entity ticks first.
+  @Override
+  public void push(Entity other) {
+    if (!(other instanceof Player)) super.push(other);
+  }
+
+  @Override
+  protected void doPush(Entity other) {
+    if (!(other instanceof Player)) super.doPush(other);
   }
 
   @Override
@@ -153,6 +173,17 @@ public final class SkyWhale extends FlyingMob {
   public void tick() {
     super.tick();
     positionParts();
+    if (level().isClientSide
+        && tickCount % 3 == 0
+        && Math.abs(Mth.wrapDegrees(getYRot() - yRotO)) > .5F
+        && getVariant() == WhaleVariant.CHERRY) {
+      var crown =
+          new Vec3(random.nextBoolean() ? -3 : 3, 9.9, 1.5 + random.nextDouble())
+              .scale(getScale())
+              .yRot(-getYRot() * Mth.DEG_TO_RAD)
+              .add(position());
+      level().addParticle(ParticleTypes.CHERRY_LEAVES, crown.x, crown.y, crown.z, 0, 0, 0);
+    }
     lastEffort = swimEffort;
     swimEffort = Mth.approach(swimEffort, entityData.get(EFFORT) ? 1 : .55F, .03F);
     if (musician != null && level() instanceof ServerLevel server) answerMusic(server, musician);
@@ -508,7 +539,7 @@ public final class SkyWhale extends FlyingMob {
   @Override
   public void addAdditionalSaveData(CompoundTag tag) {
     super.addAdditionalSaveData(tag);
-    tag.putString(VARIANT_TAG, getVariant().id());
+    tag.putString(VARIANT_TAG, savedVariant().id());
     tag.putInt(DISTANT_TICKS_TAG, distantTicks);
     if (nextReply > level().getGameTime()) tag.putLong(NEXT_REPLY_TAG, nextReply);
   }

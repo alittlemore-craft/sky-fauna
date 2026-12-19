@@ -1,35 +1,55 @@
 # A Little More: Sky Fauna
 
-Watch sky whales, sky rays and drifting colonies of cloud jellies in the open Overworld.
-Give the jellies room or take shelter when their tentacles come close.
+Sky Fauna adds 16 varieties of sky whale, sky rays with calves and cloud
+jelly colonies. Optional biome mods bring the total to 26 whale varieties.
 
-![A sky ray and its calf rendered from several angles and in motion.](docs/media/sky-ray-pair.png)
+![Cherry and wisteria whales over floating islands at sunset](media/crossing.jpeg)
 
 ## Features
 
-- **Sky whales.** Land on a passing whale and walk around the trees, coral or
-  other growth on its back. Crouch at the edge and plan a safe way down.
-  Logging out saves your position in the world. If the whale swims away,
-  you can fall when you rejoin.
-  Sound a goat horn or play three notes by hand on note blocks
-  within two seconds. A calm whale within 48 blocks may turn and sing back.
-  Give it a minute before trying again. Whales flee when hit. Find ancient
-  bones in newly explored terrain or harvest bones, meat and blubber from
-  fresh remains. Craft candles, torches and stew with blubber, or coat copper
-  with it.
-- **Sky rays.** Watch an adult ray cross open air, sometimes accompanied by a calf.
-- **Cloud jellies.** Spot colonies with different forms and sizes. Solid cover
-  protects you from their stinging tentacles. Craft a light with gel and glass.
-- **Optional Sable 2.0.6.** Fresh remains respond to physics. Enclosed cabins
-  protect riders aboard moving ships.
+- 🐋 **Moving terrain.** Players can land on a whale and walk across its
+  back, fins and tail. Crouching helps at the edges. Return to solid ground
+  before logging out because the whale can move away.
+- 🌸 **Habitats.** Each variety carries features of its home biome, from
+  flowering cherry trees that shed petals to a Badlands mine with a cart.
+- 🎵 **Whale calls.** A calm whale within 48 blocks can turn and sing in
+  response to a goat horn or three manual note block strikes in two seconds.
+  The same whale can answer again after a minute.
+- 🪼 **Rays and jellies.** Calves follow adult rays. A solid roof protects
+  players from jellies. Gel and glass make jelly lights.
+- 🦴 **Remains and fossils.** Fresh remains supply meat for stew and blubber
+  for candles, torches and preserving copper. Ancient fossils generate in
+  newly explored terrain.
+
+| Sky ray and calf | Cloud jelly colony |
+| --- | --- |
+| ![A young sky ray beside its parent](media/rays.jpeg) | ![Cloud jellies above floating islands](media/jellies.jpeg) |
+
+Screenshots use Complementary Reimagined. Shaders are optional.
 
 ## Play
 
-**Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the same JAR on the
-client and server for multiplayer. Look ahead and above while travelling through
-open sky. Aeroscapes Reimagine also allows encounters between stacked islands.
+**Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the same version on the client and server.
+Whales need open sky in the Overworld or a large gap above the lava in the Nether.
 
-[Player guide](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/) · [Руководство](https://alittlemore-craft.github.io/docs/ru/mods/sky-fauna/) · [Integration](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/integrations/)
+[Player guide](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/) · [Руководство](https://alittlemore-craft.github.io/docs/ru/mods/sky-fauna/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/gallery/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/integrations/) · [Changelog](CHANGELOG.md)
+
+## Integrations
+
+| Mod | Install on | What it adds | How to use it |
+| --- | --- | --- | --- |
+| Nature’s Spirit | Both | Chalk, Wisteria and Redwood whales | Search above chalk cliffs, wisteria forests and redwoods. |
+| BetterEnd | Both | Aurora Ridge, Mushroom Shelf, Ice Star, Umbrella Tree and Amber whales | Explore open gaps between End islands in the matching biomes. |
+| BetterNether | Both | Anchor Tree and Bone Reef whales | Look in the Upside Down Forest and above bone reefs. |
+| [Endurance](https://github.com/alittlemore-craft/endurance#play) 0.4.0 | Both | Grappling hooks attach without harming or steering whales | Hook the flank or fin and reel in at a clear edge to board. |
+| Sable 2.0.6 | Both | Moving cabins block jelly attacks | Close the cabin around the player. |
+| Nutritional Balance | Both | Whale meat and ray fillets provide protein | Eat either raw or cooked. |
+| Aeroscapes Reimagine + Exposure | Modpack | Two photo journal goals | Frame a pair of whales during a reply or a whale escorting a ship. |
+| Aeroscapes Reimagine + Create Food, Supplementaries or Create Aeronautics | Modpack | Additional uses for blubber and bones | Make fried pita or soap with blubber. Mill or crush bones for dust to make levitite. |
+
+With BetterEnd, installing or updating Sky Fauna can change biome distribution
+in new End chunks. Existing chunks keep their terrain. Removing a habitat mod
+temporarily changes its saved whales to the stone form.
 
 ## Credits
 

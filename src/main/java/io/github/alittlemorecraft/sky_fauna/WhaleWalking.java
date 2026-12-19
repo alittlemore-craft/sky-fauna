@@ -7,6 +7,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.living.LivingEvent;
@@ -21,16 +22,28 @@ public final class WhaleWalking {
   }
 
   private WhaleBack.Frame sample() {
+    return sample(whale.position(), whale.getYRot(), 0);
+  }
+
+  WhaleBack.Frame render(float partialTick) {
+    return sample(
+        whale.getPosition(partialTick),
+        Mth.rotLerp(partialTick, whale.yRotO, whale.getYRot()),
+        partialTick);
+  }
+
+  private WhaleBack.Frame sample(Vec3 position, float yaw, float partialTick) {
     var delta = whale.position().subtract(whale.xo, whale.yo, whale.zo);
-    double time = (whale.level().getGameTime() + whale.getId() * 37L) / 20.0;
+    double time = (whale.level().getGameTime() + whale.getId() * 37L + (double) partialTick) / 20.0;
     return WhaleBack.of(whale.getVariant())
         .frame(
-            whale.position(),
-            whale.getYRot(),
+            position,
+            yaw,
             whale.getScale(),
             time,
             delta,
-            Mth.wrapDegrees(whale.getYRot() - whale.yRotO));
+            Mth.wrapDegrees(whale.getYRot() - whale.yRotO),
+            whale.songProgress(partialTick));
   }
 
   private static boolean eligible(Player player) {
@@ -49,7 +62,7 @@ public final class WhaleWalking {
         : !(player instanceof ServerPlayer) || player instanceof FakePlayer;
   }
 
-  private static List<SkyWhale> nearby(Player player, Vec3 delta) {
+  static List<SkyWhale> nearby(Player player, Vec3 delta) {
     return player
         .level()
         .getEntitiesOfClass(
@@ -76,6 +89,17 @@ public final class WhaleWalking {
     }
   }
 
+  public static boolean crossesHull(ServerPlayer player, AABB before, Vec3 target) {
+    if (!eligible(player)) return false;
+    var start = before.getBottomCenter();
+    if (start.distanceToSqr(target) < 1e-10) return false;
+    var bounds = before.expandTowards(target.subtract(start)).inflate(20);
+    for (var whale : player.level().getEntitiesOfClass(SkyWhale.class, bounds, SkyWhale::isAlive)) {
+      if (footing(player).blocksPacket(whale.walking.frames, start, target)) return true;
+    }
+    return false;
+  }
+
   public static boolean hasSupport(Player player) {
     if (!eligible(player)) return false;
     for (var whale : nearby(player, Vec3.ZERO)) {
@@ -96,10 +120,8 @@ public final class WhaleWalking {
     for (var player : whale.level().players()) {
       if (player.distanceToSqr(whale) > 32 * 32 || !eligible(player)) continue;
       if (current == null) current = sample();
-      if (previous == null
-          || previous.back() != current.back()
-          || !simulatesMovement(player)
-          || (!player.onGround() && player.getDeltaMovement().y > 0)) continue;
+      if (previous == null || previous.back() != current.back() || !simulatesMovement(player))
+        continue;
       var delta = footing(player).carry(previous, current, player.position(), player.onGround());
       if (delta.lengthSqr() < 1e-14 || delta.lengthSqr() > 36) continue;
       var box = player.getBoundingBox();
@@ -118,7 +140,7 @@ public final class WhaleWalking {
     if (frames.size() > 10) frames.removeLast();
   }
 
-  private WhaleBack.Frame current() {
+  WhaleBack.Frame current() {
     if (frames.isEmpty()) frames.addFirst(sample());
     return frames.getFirst();
   }
@@ -156,16 +178,15 @@ public final class WhaleWalking {
         return new Vec3(movement.x, 0, movement.z);
       return movement;
     }
+    var result = movement;
     for (var whale : nearby(player, movement)) {
       var frame = whale.walking.current();
-      var result = footing(player).move(frame, player.position(), movement);
-      if (result != movement) {
-        if (result.y != movement.y
-            && !player.level().noCollision(player, player.getBoundingBox().move(result)))
-          return movement;
-        return result;
-      }
+      result = footing(player).move(frame, player.position(), result);
     }
-    return movement;
+    if (result != movement
+        && !player.level().noCollision(player, player.getBoundingBox().move(result))) {
+      return Vec3.ZERO;
+    }
+    return result;
   }
 }

@@ -3,10 +3,12 @@ package io.github.alittlemorecraft.sky_fauna.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.util.FastColor;
 
 /** Shared CPU composition: installed block pixels retain their native sixteen-texel world scale. */
 public final class WhaleTextureComposer {
@@ -26,6 +28,19 @@ public final class WhaleTextureComposer {
     public int get(int x, int y) {
       return argb[y * width + x];
     }
+  }
+
+  // Better Leaves puts the cube face in the middle of the sheet. The border
+  // belongs to the larger, crossed planes of its block model.
+  static Pixels blockFace(Pixels sheet, String parent) {
+    if (!parent.equals("betterleaves:block/leaves")
+        && !parent.equals("betterleaves:block/leaves_notint")) return sheet;
+    int size = sheet.width() / 2;
+    int start = sheet.width() / 4;
+    int[] pixels = new int[size * size];
+    for (int y = 0; y < size; y++)
+      System.arraycopy(sheet.argb(), (start + y) * sheet.width() + start, pixels, y * size, size);
+    return new Pixels(size, size, pixels);
   }
 
   @FunctionalInterface
@@ -82,6 +97,15 @@ public final class WhaleTextureComposer {
       if (!blocks.containsKey(id))
         throw new IllegalArgumentException("Missing installed block texture " + id);
     int[] output = new int[SIZE * SIZE];
+    var cutouts = new HashSet<String>();
+    blocks.forEach(
+        (id, tile) -> {
+          for (int i = 0; i < tile.width() * tile.width(); i++)
+            if ((tile.argb()[i] >>> 24) < 26) {
+              cutouts.add(id);
+              break;
+            }
+        });
     Map<String, JsonObject> surfaces = new HashMap<>();
     for (var value : layout.getAsJsonArray("decorations")) {
       JsonObject decoration = value.getAsJsonObject();
@@ -101,6 +125,12 @@ public final class WhaleTextureComposer {
       String name = bone.get("name").getAsString();
       if (!bone.has("cubes")) continue;
       JsonArray cubes = bone.getAsJsonArray("cubes");
+      var solids = new ArrayList<CubePixels>();
+      for (var node : cubes) {
+        var shape = node.getAsJsonObject();
+        var box = CubePixels.read(shape);
+        if (!shape.has("rotation") && box.depth > 0) solids.add(box);
+      }
       for (int index = 0; index < cubes.size(); index++) {
         JsonObject cube = cubes.get(index).getAsJsonObject();
         String key = name + ":" + index;
@@ -117,9 +147,31 @@ public final class WhaleTextureComposer {
                   : surface;
           JsonObject selected = material(layout, reference);
           String direction = face.equals("up") ? "top" : face.equals("down") ? "bottom" : "side";
-          Pixels source = blocks.get(selected.get(direction).getAsString());
+          String texture = selected.get(direction).getAsString();
+          Pixels source = blocks.get(texture);
+          // A moving habitat has no world block state to supply its foliage tint.
+          int tint =
+              switch (texture) {
+                case "minecraft:block/mangrove_leaves" -> 0xFF8DB127;
+                case "betterend:block/helix_tree_leaves" -> {
+                  int stage = Math.floorMod(cubePixels.x / 8 + cubePixels.z / 8, 8);
+                  yield FastColor.ARGB32.color(255, 237, 80 + 78 * stage / 7, 20);
+                }
+                default -> -1;
+              };
           boolean sprite = sprite(surface);
-          var phase = cubePixels.phase(face);
+          // A hanging sprite is a single bunch. The bottom rows contain
+          // transparent space and cannot be repeated along the branch.
+          boolean pendant =
+              surface.has("sampling") && surface.get("sampling").getAsString().equals("pendant");
+          boolean rotate =
+              surface.has("axis")
+                  && switch (surface.get("axis").getAsString()) {
+                    case "x" -> !face.equals("east") && !face.equals("west");
+                    case "z" -> face.equals("east") || face.equals("west");
+                    default -> throw new IllegalArgumentException("Unknown branch axis");
+                  };
+          var phase = pendant ? new FacePhase((16 - uv[2]) / 2, 0, 1, 1) : cubePixels.phase(face);
           for (int row = 0; row < Math.abs(uv[3]); row++) {
             for (int column = 0; column < uv[2]; column++) {
               int x = uv[0] + column;
@@ -131,11 +183,15 @@ public final class WhaleTextureComposer {
                     source.get(
                         column * source.width() / uv[2], row * source.width() / Math.abs(uv[3]));
               } else {
-                output[y * SIZE + x] =
-                    sample(source, phase.u() + column * phase.du(), phase.v() + row * phase.dv());
+                int u = phase.u() + column * phase.du();
+                int v = phase.v() + row * phase.dv();
+                int color = rotate ? sample(source, v, -u) : sample(source, u, v);
+                output[y * SIZE + x] = tint == -1 ? color : FastColor.ARGB32.multiply(color, tint);
               }
             }
           }
+          if (cutouts.contains(texture) && !cube.has("rotation") && cubePixels.depth > 0)
+            for (var other : solids) cubePixels.clip(face, uv, other, output);
         }
       }
     }
@@ -205,6 +261,38 @@ public final class WhaleTextureComposer {
           size.get(2).getAsInt());
     }
 
+    // An internal leaf face can still show through the outer cutout. Remove
+    // only the contact rectangle, keeping the adjacent solid trunk visible.
+    void clip(String side, int[] uv, CubePixels other, int[] pixels) {
+      boolean contact =
+          switch (side) {
+            case "north" -> z == other.z + other.depth;
+            case "south" -> z + depth == other.z;
+            case "west" -> x + width == other.x;
+            case "east" -> x == other.x + other.width;
+            case "up" -> y + height == other.y;
+            case "down" -> y == other.y + other.height;
+            default -> throw new IllegalArgumentException(side);
+          };
+      if (!contact) return;
+      boolean end = side.equals("east") || side.equals("west");
+      boolean horizontal = side.equals("up") || side.equals("down");
+      int left = end ? other.z - z : other.x - x;
+      int right = left + (end ? other.depth : other.width);
+      int top = horizontal ? other.z - z : y + height - other.y - other.height;
+      int bottom = top + (horizontal ? other.depth : other.height);
+      int w = uv[2], h = Math.abs(uv[3]);
+      boolean reverse = side.equals("south") || side.equals("east");
+      int from = Math.max(0, reverse ? w - right : left);
+      int to = Math.min(w, reverse ? w - left : right);
+      if (from >= to) return;
+      for (int row = Math.max(0, top); row < Math.min(h, bottom); row++) {
+        int v = side.equals("up") ? h - 1 - row : row;
+        int offset = (uv[3] < 0 ? uv[1] - 1 - v : uv[1] + v) * SIZE + uv[0];
+        java.util.Arrays.fill(pixels, offset + from, offset + to, 0);
+      }
+    }
+
     FacePhase phase(String face) {
       int vertical = -(y + height);
       return switch (face) {
@@ -222,7 +310,7 @@ public final class WhaleTextureComposer {
   private record FacePhase(int u, int v, int du, int dv) {}
 
   private static void eyes(int[] pixels, JsonObject layout, Map<String, JsonObject> cubes) {
-    String[] shape = {"..rrrr..", ".riippr.", "riicpprr", "riippprr", ".rrrrrr.", "..rrrr.."};
+    String[] shape = {"..rrrr..", ".riccpr.", "riicpprr", "riippprr", ".riirrr.", "..rrrr.."};
     for (var value : layout.getAsJsonArray("eyes")) {
       JsonObject eye = value.getAsJsonObject();
       String key = eye.get("bone").getAsString() + ":" + eye.get("cube").getAsInt();

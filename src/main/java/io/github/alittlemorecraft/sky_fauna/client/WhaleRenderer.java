@@ -14,9 +14,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
 public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
+  private final WhaleMine mine;
+
   public WhaleRenderer(EntityRendererProvider.Context context) {
     super(context);
     shadowRadius = 3;
+    mine = new WhaleMine(context);
   }
 
   @Override
@@ -44,7 +47,7 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
       var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(artwork.texture()));
       var motion = whale.position().subtract(whale.xo, whale.yo, whale.zo);
       double turn = Mth.wrapDegrees(whale.getYRot() - whale.yRotO);
-      double age = (whale.level().getGameTime() + whale.getId() * 37L + tick) / 20;
+      double age = (whale.level().getGameTime() + whale.getId() * 37L + (double) tick) / 20;
       var frame =
           artwork
               .swim()
@@ -55,6 +58,7 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
       float size = whale.getScale();
       poses.scale(size, size, size);
       artwork.mesh().render(poses, vertices, artwork.swim(), frame, light, overlay);
+      artwork.mesh().renderMine(poses, buffers, artwork.swim(), frame, mine, light);
       poses.popPose();
     }
     super.render(whale, yaw, tick, poses, buffers, light);
