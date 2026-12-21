@@ -1,0 +1,11 @@
+{
+  "values": [
+    "minecraft:plains",
+    "minecraft:meadow",
+    "minecraft:savanna",
+    "minecraft:savanna_plateau",
+    "minecraft:badlands",
+    "minecraft:snowy_plains",
+    "minecraft:desert"
+  ]
+}

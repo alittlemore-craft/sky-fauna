@@ -1,6 +1,7 @@
 package io.github.alittlemorecraft.sky_fauna;
 
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 record WhaleFooting(double radius, double height, double stepHeight) {
   private static final double CONTACT = .003;
@@ -10,8 +11,32 @@ record WhaleFooting(double radius, double height, double stepHeight) {
   }
 
   boolean supported(WhaleBack.Frame frame, Vec3 position, double distance) {
+    return support(frame, position, distance) >= 0;
+  }
+
+  int support(WhaleBack.Frame frame, Vec3 position, double distance) {
     var hit = query(frame, position, distance);
-    return Math.abs(hit.floor) <= distance && hit.ceiling >= hit.floor - CONTACT;
+    return Math.abs(hit.floor) <= distance && hit.ceiling >= hit.floor - CONTACT ? hit.part : -1;
+  }
+
+  double renderLift(WhaleBack.Frame frame, Vec3 feet) {
+    var hit = query(frame, feet, 1);
+    return Math.abs(hit.floor) <= 1 && hit.ceiling >= hit.floor - CONTACT ? hit.floor : 0;
+  }
+
+  // Apply platform motion separately from air friction. Retain the launch point's local
+  // coordinates while the player's own movement and gravity advance normally.
+  @Nullable
+  Vec3 jumpMotion(WhaleBack.Frame previous, WhaleBack.Frame current, int part, Vec3 feet) {
+    var below = query(previous, feet, CONTACT);
+    if (below.floor < -2.75 || below.ceiling < -CONTACT) return null;
+    var anchor = feet.add(0, below.floor, 0);
+    var shift = previous.carry(current, part, anchor).subtract(anchor);
+    if (shift.lengthSqr() > 36) return null;
+    var moved = feet.add(shift);
+    if (query(current, moved, CONTACT).ceiling < -CONTACT)
+      return current.escape(moved, radius, height).subtract(feet);
+    return shift;
   }
 
   // A packet describes the client's interpolated pose. Only reject a crossing

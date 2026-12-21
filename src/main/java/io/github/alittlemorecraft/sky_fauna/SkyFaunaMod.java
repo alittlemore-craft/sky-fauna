@@ -12,6 +12,7 @@ public final class SkyFaunaMod {
     AeroFauna.register(modBus);
     FaunaMaterials.register(modBus);
     Whales.register(modBus);
+    GiantWhaleFossil.register(modBus);
     NeoForge.EVENT_BUS.addListener(WhaleRemainsStorage::tick);
     NeoForge.EVENT_BUS.addListener(WhaleWalking::jump);
     if (SableFauna.available()) SableWhaleRemains.register();

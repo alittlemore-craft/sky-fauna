@@ -147,6 +147,8 @@ public final class WhaleFootingTest {
 
   public static void main(String[] args) throws IOException {
     WhaleMovementTest.run();
+    WhaleTravelTest.run();
+    WhaleSkeletonTest.run();
     joint(WhaleVariant.STONE, -3.5, -3.25);
     joint(WhaleVariant.ROOTED, -3.5, -3.25);
     joint(WhaleVariant.GRANITE, 2.25, -3.75);

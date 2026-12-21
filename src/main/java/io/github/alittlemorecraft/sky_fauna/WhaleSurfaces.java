@@ -115,6 +115,32 @@ public final class WhaleSurfaces {
     return nearest;
   }
 
+  /** Return the first upward-facing landing, accounting for the player's full footprint. */
+  public static @Nullable Vec3 blinkHit(Player player, Vec3 from, Vec3 to) {
+    var hit = clip(player.level(), from, to);
+    if (hit == null || hit.normal().y < .6) return null;
+    var contact =
+        hit.whale()
+            .walking
+            .current()
+            .contact(hit.position(), player.getBbWidth() * .5, player.getBbHeight(), .55);
+    if (Math.abs(contact.floor) > .55) return null;
+    // The caller tests clearance in the chosen pose, which may be lower than the current pose.
+    return hit.position().add(0, contact.floor, 0);
+  }
+
+  /** Test an upright player box against each animated solid, excluding mere surface contact. */
+  public static boolean intersects(Player player, AABB box) {
+    double radius = Math.max(box.getXsize(), box.getZsize()) * .5;
+    var cast = new WhaleHull.Cast(box.getBottomCenter(), Vec3.ZERO, radius, box.getYsize());
+    for (var whale : nearby(player.level(), box)) {
+      for (var hull : whale.walking.current().hulls()) {
+        if (hull.overlaps(box) && hull.intersect(cast, 0, 1)) return true;
+      }
+    }
+    return false;
+  }
+
   public static @Nullable Vec3 resolve(SkyWhale whale, int part, Vec3 local) {
     var frame = whale.walking.current();
     return whale.isAlive() && frame.valid(part) ? frame.world(part, local) : null;

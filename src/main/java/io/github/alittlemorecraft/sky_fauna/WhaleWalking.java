@@ -1,7 +1,9 @@
 package io.github.alittlemorecraft.sky_fauna;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -16,6 +18,13 @@ public final class WhaleWalking {
   private final SkyWhale whale;
   // Movement packets refer to the interpolated client pose, a few ticks behind the server.
   private final ArrayDeque<WhaleBack.Frame> frames = new ArrayDeque<>();
+  private final Map<Integer, Jump> jumps = new HashMap<>();
+
+  private record Jump(int part, int expires) {}
+
+  private record Stride(int tick, int part, Vec3 local) {}
+
+  private final Map<Integer, ArrayDeque<Stride>> strides = new HashMap<>();
 
   WhaleWalking(SkyWhale whale) {
     this.whale = whale;
@@ -81,10 +90,9 @@ public final class WhaleWalking {
         || !eligible(player)
         || !simulatesMovement(player)) return;
     for (var whale : nearby(player, Vec3.ZERO)) {
-      if (!footing(player).supported(whale.walking.current(), player.position(), .003)) continue;
-      var drift = whale.position().subtract(whale.xo, whale.yo, whale.zo);
-      if (drift.horizontalDistanceSqr() <= 1)
-        player.addDeltaMovement(new Vec3(drift.x, 0, drift.z));
+      int part = footing(player).support(whale.walking.current(), player.position(), .003);
+      if (part < 0) continue;
+      whale.walking.jumps.put(player.getId(), new Jump(part, whale.tickCount + 20));
       return;
     }
   }
@@ -111,18 +119,29 @@ public final class WhaleWalking {
   }
 
   void tick() {
+    if (!jumps.isEmpty()) jumps.values().removeIf(jump -> jump.expires() < whale.tickCount);
     if (!whale.isAlive()) {
       frames.clear();
+      jumps.clear();
       return;
     }
     var previous = frames.peekFirst();
     WhaleBack.Frame current = null;
     for (var player : whale.level().players()) {
-      if (player.distanceToSqr(whale) > 32 * 32 || !eligible(player)) continue;
-      if (current == null) current = sample();
-      if (previous == null || previous.back() != current.back() || !simulatesMovement(player))
+      if (player.distanceToSqr(whale) > 32 * 32
+          || (!eligible(player) && !whale.level().isClientSide)) {
+        jumps.remove(player.getId());
         continue;
-      var delta = footing(player).carry(previous, current, player.position(), player.onGround());
+      }
+      if (current == null) current = sample();
+      if (previous == null
+          || previous.back() != current.back()
+          || !simulatesMovement(player)
+          || !eligible(player)) {
+        jumps.remove(player.getId());
+        continue;
+      }
+      var delta = displacement(player, previous, current);
       if (delta.lengthSqr() < 1e-14 || delta.lengthSqr() > 36) continue;
       var box = player.getBoundingBox();
       var level = player.level();
@@ -135,9 +154,102 @@ public final class WhaleWalking {
               level.getEntityCollisions(player, box.expandTowards(delta)));
       player.setPos(player.position().add(allowed));
     }
-    if (current == null || whale.level().isClientSide) frames.clear();
+    if (current == null) frames.clear();
+    if (!strides.isEmpty())
+      strides
+          .values()
+          .removeIf(history -> history.isEmpty() || history.getLast().tick() + 6 < whale.tickCount);
     if (current != null) frames.addFirst(current);
     if (frames.size() > 10) frames.removeLast();
+    if (current != null
+        && previous != null
+        && current.back() == previous.back()
+        && !whale.level().isClientSide) whale.tail.tick(previous, current, frames);
+  }
+
+  private Vec3 displacement(Player player, WhaleBack.Frame previous, WhaleBack.Frame current) {
+    var jump = jumps.get(player.getId());
+    var footing = footing(player);
+    if (jump != null) {
+      if (!player.onGround()
+          && !player.isFallFlying()
+          && !player.isInWater()
+          && !player.onClimbable()) {
+        var shift = footing.jumpMotion(previous, current, jump.part(), player.position());
+        if (shift != null) return shift;
+        var drift = whale.position().subtract(whale.xo, whale.yo, whale.zo);
+        if (drift.horizontalDistanceSqr() <= 1)
+          player.addDeltaMovement(new Vec3(drift.x, 0, drift.z));
+      }
+      jumps.remove(player.getId());
+    }
+    return footing.carry(previous, current, player.position(), player.onGround());
+  }
+
+  // The remote player's packets can still put them on an earlier step of the whale.
+  private int support(Player player) {
+    var footing = footing(player);
+    for (var frame : frames) {
+      if (frame.back() != frames.getFirst().back()) break;
+      int part = footing.support(frame, player.position(), .25);
+      if (part >= 0 || player.isLocalPlayer()) return part;
+    }
+    return -1;
+  }
+
+  // Keep the observer's model on the interpolated surface without moving the network hitbox.
+  public static double renderLift(Player player, float partialTick) {
+    if (player.isLocalPlayer()
+        || !player.onGround()
+        || !player.isAlive()
+        || player.isSpectator()
+        || player.isPassenger()
+        || player.isSleeping()
+        || player.getAbilities().flying) return 0;
+    for (var whale : nearby(player, Vec3.ZERO)) {
+      if (whale.walking.support(player) < 0) continue;
+      var feet =
+          new Vec3(player.xOld, player.yOld, player.zOld).lerp(player.position(), partialTick);
+      return footing(player).renderLift(whale.walking.render(partialTick), feet);
+    }
+    return 0;
+  }
+
+  public static float stride(Player player, float vanilla) {
+    if (!player.onGround() || player.isPassenger() || player.isSpectator()) return vanilla;
+    for (var whale : nearby(player, Vec3.ZERO)) {
+      var history = whale.walking.frames;
+      if (history.size() < 2) continue;
+      var current = history.getFirst();
+      int part = whale.walking.support(player);
+      if (part < 0) continue;
+      // Remote players interpolate absolute positions. The local travel step already
+      // excludes carry when the whale tick ran before the player's old position was set.
+      float stride =
+          player.isLocalPlayer()
+              ? (player.xxa == 0 && player.zza == 0 ? 0 : vanilla)
+              : whale.walking.remoteStride(player, current, part);
+      if (stride == 0 && player.walkAnimation.speed() < .02F) player.walkAnimation.setSpeed(0);
+      return stride;
+    }
+    return vanilla;
+  }
+
+  // The whale and rider interpolate separate packet streams. Measure travel over several
+  // frames so one late update cannot turn a planted foot into an apparent step.
+  private float remoteStride(Player player, WhaleBack.Frame frame, int part) {
+    var samples = strides.computeIfAbsent(player.getId(), id -> new ArrayDeque<>());
+    int now = whale.tickCount;
+    if (!samples.isEmpty()
+        && (samples.getLast().part() != part || samples.getLast().tick() < now - 1))
+      samples.clear();
+    if (!samples.isEmpty() && samples.getLast().tick() == now) samples.removeLast();
+    samples.addLast(new Stride(now, part, frame.local(part, player.position())));
+    while (samples.size() > 5) samples.removeFirst();
+    var start = samples.getFirst();
+    if (now - start.tick() < 3) return 0;
+    var travel = player.position().subtract(frame.world(part, start.local())).horizontalDistance();
+    return travel <= .18 ? 0 : (float) (travel / (now - start.tick()));
   }
 
   WhaleBack.Frame current() {

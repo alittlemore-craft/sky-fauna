@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +26,10 @@ final class WhaleBack {
 
   private final WhaleSwim swim;
   private final List<Bone> bones = new ArrayList<>();
+  private final int tail;
+  private final int flukes;
+  private final Vec3 left;
+  private final Vec3 right;
 
   static WhaleBack of(WhaleVariant variant) {
     return FORMS.get(variant);
@@ -86,6 +91,19 @@ final class WhaleBack {
       indices.put(name, bones.size());
       bones.add(new Bone(name, parent, point(raw, "pivot"), solids(raw)));
     }
+    tail = indices.get("tail");
+    flukes = indices.get("tail_flukes");
+    left = lobe(-1);
+    right = lobe(1);
+  }
+
+  private Vec3 lobe(int side) {
+    var solid =
+        bones.get(flukes).solids.stream()
+            .filter(s -> s.center.x * side > 0)
+            .max(Comparator.comparingDouble(s -> s.half.x * s.half.z))
+            .orElseThrow();
+    return new Vec3(solid.center.x, solid.center.y, solid.center.z);
   }
 
   private static List<Solid> solids(JsonObject body) {
@@ -145,6 +163,22 @@ final class WhaleBack {
 
     boolean valid(int part) {
       return part >= 0 && part < parts.size();
+    }
+
+    boolean tail(int part) {
+      return part == back.tail || part == back.flukes;
+    }
+
+    Vec3 flukes(double across, double height, double behind) {
+      return world(back.flukes, new Vec3(across, 3.25 + height, 11 + behind));
+    }
+
+    Vec3 lobe(int side) {
+      return world(back.flukes, side < 0 ? back.left : back.right);
+    }
+
+    double strokeHeight() {
+      return local(0, flukes(0, 0, 0)).y;
     }
 
     Vector3d relative(Vec3 point) {

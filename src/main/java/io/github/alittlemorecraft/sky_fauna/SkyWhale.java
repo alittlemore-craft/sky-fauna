@@ -45,6 +45,7 @@ public final class SkyWhale extends FlyingMob {
   private static final double CRUISE_SPEED = 0.18;
   private static final double RETREAT_SPEED = 0.38;
   final WhaleWalking walking = new WhaleWalking(this);
+  final WhaleTail tail = new WhaleTail(this);
   private final AerialHitPart[] parts = new AerialHitPart[WhaleAnatomy.HIT_SECTIONS.size()];
   private float routeHeading = Float.NaN;
   private double routeAltitude = Double.NaN;

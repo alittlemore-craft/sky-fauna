@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.1.0.alpha.7
+
+- Jumping in place on a moving whale returns players to the same spot on its back. Standing still no longer triggers the walking animation.
+- Sparks warn of a tail flick. It launches players 15 blocks up even while crouching. Normal fall damage applies.
+- The updraft behind the tail lifts elytra users. With Endurance `0.5.0`, it slows descent on a Basic Glider and lifts Woven and Reinforced Gliders.
+- Fresh whale remains contain 72 meat blocks and 18 blubber blocks.
+- Giant whale skeletons generate on large, flat areas in new chunks. Ordinary fossils are about half as common.
+
 ## 0.1.0.alpha.6
 
 - The Mods screen now shows the Sky Fauna icon.

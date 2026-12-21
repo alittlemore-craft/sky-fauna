@@ -1,0 +1,7 @@
+{
+  "type": "sky_fauna:giant_whale_fossil",
+  "biomes": "#sky_fauna:has_giant_whale_fossil",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

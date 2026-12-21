@@ -10,6 +10,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -34,21 +35,11 @@ final class WhaleRemains {
           new BlockPos(0, 2, 5),
           new BlockPos(0, 2, -5),
           new BlockPos(0, -4, 0));
-  private static final List<BlockPos> MEAT =
-      List.of(
-          new BlockPos(2, 1, -6),
-          new BlockPos(-2, 1, -4),
-          new BlockPos(4, 2, -2),
-          new BlockPos(-2, 1, 2),
-          new BlockPos(2, 1, 4),
-          new BlockPos(-2, 1, 6));
-  private static final List<BlockPos> BLUBBER =
-      List.of(new BlockPos(-4, 1, -6), new BlockPos(5, 0, 0), new BlockPos(0, 2, 6));
 
   private WhaleRemains() {}
 
   static void spawn(ServerLevel level, Vec3 centre, float yaw) {
-    var states = skeleton();
+    var states = skeleton(level.getRandom());
     var rotation =
         switch (Direction.fromYRot(yaw)) {
           case SOUTH -> Rotation.CLOCKWISE_180;
@@ -221,7 +212,7 @@ final class WhaleRemains {
     return result;
   }
 
-  private static Map<BlockPos, BlockState> skeleton() {
+  private static Map<BlockPos, BlockState> skeleton(RandomSource random) {
     var states = new LinkedHashMap<BlockPos, BlockState>();
     WhaleCarcassShape.create()
         .forEach(
@@ -240,8 +231,10 @@ final class WhaleRemains {
     }
     var meat = FaunaMaterials.WHALE_MEAT_BLOCK.get().defaultBlockState();
     var blubber = FaunaMaterials.WHALE_BLUBBER_BLOCK.get().defaultBlockState();
-    MEAT.forEach(pos -> states.put(pos, meat));
-    BLUBBER.forEach(pos -> states.put(pos, blubber));
+    WhaleTissue.create(states.keySet(), random)
+        .forEach(
+            (point, tissue) ->
+                states.put(point, tissue == WhaleTissue.Material.MEAT ? meat : blubber));
     return states;
   }
 }
