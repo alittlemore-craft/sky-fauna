@@ -145,7 +145,66 @@ public final class WhaleFootingTest {
     require(misses == 0, misses + " failed surface samples of " + total);
   }
 
+  private static void stationaryTurn(WhaleVariant form, WhaleBack back, double scale) {
+    var frame = back.frame(Vec3.ZERO, 180, scale, 0, Vec3.ZERO, 0);
+    var next = back.frame(Vec3.ZERO, 180.2F, scale, .05, Vec3.ZERO, .2);
+    for (var hull : frame.hulls()) {
+      if (hull.center().y < 27 || Math.abs(hull.center().z) > 45) continue;
+      double edge = hull.center().x - hull.half().x * scale;
+      var start = new Vec3(edge - PLAYER.radius() - .0001, 67, hull.center().z);
+      var feet = start.add(PLAYER.move(frame, start, new Vec3(0, -60, 0)));
+      if (feet.y < 27 || frame.waterDepth(feet) > 0 || !PLAYER.supported(frame, feet, .001))
+        continue;
+      var anchor = frame.carry(next, 0, feet);
+      if (PLAYER.supported(next, anchor, .001)
+          || !PLAYER.supported(next, anchor.add(-.003, 0, 0), .001)) continue;
+      var carried = feet.add(PLAYER.carry(frame, next, feet, true));
+      require(PLAYER.supported(next, carried, .001), form + " lost bank support");
+      require(carried.distanceTo(anchor) < .005, form + " idle step " + carried.subtract(anchor));
+      return;
+    }
+    throw new AssertionError(form + " no bank for turning check");
+  }
+
+  private static void swim(WhaleVariant form, long seed) {
+    var back = WhaleBack.trial(form, seed);
+    double scale = WhaleSize.TRIAL_FACTOR;
+    stationaryTurn(form, back, scale);
+    var frame = back.frame(Vec3.ZERO, 0, scale, 0, Vec3.ZERO, 0);
+    for (int side : new int[] {-1, 1}) {
+      var above = frame.lobe(side).add(0, 24, 0);
+      var rider = above.add(PLAYER.move(frame, above, new Vec3(0, -50, 0)));
+      require(frame.tail(PLAYER.support(frame, rider, .003)), form + " missing tail support");
+      require(rider.lengthSqr() <= WhaleSize.riderRangeSqr(true), form + " tail out of reach");
+    }
+    var drift = new Vec3(.17, .03, 0);
+    var next = back.frame(drift, .2F, scale, .05, drift, .2);
+    for (int z = -45; z < 4; z++)
+      for (int x = -12; x <= 12; x++)
+        for (int y = 26; y < 31; y++) {
+          var feet = frame.world(0, new Vec3(x + .5, y + .15, z + .5).scale(1 / scale));
+          double depth = frame.waterDepth(feet);
+          if (depth < 1.65) continue;
+          var dive = new Vec3(0, -.1, 0);
+          require(PLAYER.move(frame, feet, dive).distanceToSqr(dive) < 1e-8, form + " solid pool");
+          require(!PLAYER.freeToSurface(frame, feet.add(0, .6, 0)), form + " false swim exit");
+          require(PLAYER.freeToSurface(frame, feet.add(0, 45, 0)), form + " blocked open air");
+          require(!PLAYER.freeToSurface(frame, feet.add(0, -3, 0)), form + " exit into floor");
+          require(PLAYER.immersion(frame, feet) >= depth - 1e-6, form + " missing water volume");
+          var carried = feet.add(PLAYER.carry(frame, next, feet, false));
+          require(Math.abs(next.waterDepth(carried) - depth) < 1e-5, form + " swimmer lost depth");
+          require(next.waterDepth(carried.add(0, depth + .01, 0)) == 0, form + " above water");
+          return;
+        }
+    throw new AssertionError(form + " missing deep pool for seed " + seed);
+  }
+
   public static void main(String[] args) throws IOException {
+    for (long seed : new long[] {1, 17, 241}) {
+      swim(WhaleVariant.STONE, seed);
+      swim(WhaleVariant.CHERRY, seed);
+    }
+    FaunaFormationTest.run();
     WhaleMovementTest.run();
     WhaleTravelTest.run();
     WhaleSkeletonTest.run();

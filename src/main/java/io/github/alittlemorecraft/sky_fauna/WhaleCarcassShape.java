@@ -13,6 +13,44 @@ final class WhaleCarcassShape {
 
   private WhaleCarcassShape() {}
 
+  static Map<BlockPos, Direction.Axis> calf() {
+    var bones = new LinkedHashMap<BlockPos, Direction.Axis>();
+    for (int z = -6; z <= 6; z++) bones.put(new BlockPos(0, 2, z), Direction.Axis.Z);
+    for (int side : new int[] {-1, 1}) {
+      for (int z = -7; z <= -4; z++) {
+        bones.put(new BlockPos(side, 2, z), Direction.Axis.Z);
+        bones.put(new BlockPos(side, 1, z), Direction.Axis.Y);
+        if (z > -7) bones.put(new BlockPos(side * 2, 1, z), Direction.Axis.Z);
+      }
+      for (int z = -3; z <= 3; z += 2) {
+        bones.put(new BlockPos(side, 2, z), Direction.Axis.X);
+        for (int y = 0; y <= 2; y++) bones.put(new BlockPos(2 * side, y, z), Direction.Axis.Y);
+      }
+      for (int x = 3; x <= 5; x++) bones.put(new BlockPos(side * x, 0, -1), Direction.Axis.X);
+      for (int x = 1; x <= 3; x++) bones.put(new BlockPos(side * x, 2, 6), Direction.Axis.X);
+      bones.put(new BlockPos(side * 3, 2, 7), Direction.Axis.Z);
+      bones.put(new BlockPos(side * 4, 2, 7), Direction.Axis.X);
+    }
+    return bones;
+  }
+
+  // Expand shared cell boundaries so neighboring bone and tissue voxels stay connected.
+  static <T> Map<BlockPos, T> giant(Map<BlockPos, T> adult) {
+    var cells = new LinkedHashMap<BlockPos, T>();
+    adult.forEach(
+        (pos, value) -> {
+          for (int x = edge(pos.getX()); x < edge(pos.getX() + 1); x++)
+            for (int y = edge(pos.getY() - 1) + 1; y <= edge(pos.getY()); y++)
+              for (int z = edge(pos.getZ()); z < edge(pos.getZ() + 1); z++)
+                cells.put(new BlockPos(x, y, z), value);
+        });
+    return cells;
+  }
+
+  private static int edge(int index) {
+    return (int) Math.round(index * 1.5);
+  }
+
   static Map<BlockPos, Direction.Axis> create() {
     var bones = new LinkedHashMap<BlockPos, Direction.Axis>();
     for (int z = -SPINE_HALF_LENGTH - 1; z <= SPINE_HALF_LENGTH; z++) {

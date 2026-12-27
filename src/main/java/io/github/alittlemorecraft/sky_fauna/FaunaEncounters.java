@@ -110,7 +110,20 @@ public final class FaunaEncounters {
     if (ray == null) return 0;
     ray.moveTo(center.x, center.y, center.z, heading, 0);
     if (!site(level, ray.clearanceBounds()) || !add(level, ray)) return 0;
-    return random.nextInt(CALF_RARITY) == 0 && addCalf(level, ray, random) ? 2 : 1;
+    ray.formation.join(ray, 0);
+    boolean calf = random.nextInt(CALF_RARITY) == 0 && addCalf(level, ray, random);
+    int placed = calf ? 2 : 1;
+    var forward = Vec3.directionFromRotation(0, heading);
+    for (int slot = 1; slot <= 2; slot++) {
+      var follower = AeroFauna.SKY_RAY.get().create(level);
+      if (follower == null) break;
+      int lane = calf ? slot + 1 : slot;
+      var at = center.add(FaunaFormation.lane(forward, lane, 0, 17));
+      follower.moveTo(at.x, at.y, at.z, heading, 0);
+      follower.formation.join(ray, lane);
+      if (site(level, follower.clearanceBounds(), ray) && add(level, follower)) placed++;
+    }
+    return placed;
   }
 
   private static boolean addCalf(ServerLevel level, SkyRay adult, RandomSource random) {
@@ -145,6 +158,8 @@ public final class FaunaEncounters {
       return 0;
     var small = companion(level, center, heading, random, larger);
     if (small == null || !add(level, larger)) return 0;
+    larger.formation.join(larger, 0);
+    small.formation.join(larger, 1);
     if (!add(level, small)) {
       larger.discard();
       return 0;
@@ -153,7 +168,9 @@ public final class FaunaEncounters {
     int placed = 2;
     for (int index = 2; index < target; index++) {
       var member = companion(level, center, heading, random, larger);
-      if (member != null && add(level, member)) placed++;
+      if (member == null) continue;
+      member.formation.join(larger, placed);
+      if (add(level, member)) placed++;
     }
     return placed;
   }

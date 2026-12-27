@@ -2,17 +2,22 @@ package io.github.alittlemorecraft.sky_fauna.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.alittlemorecraft.sky_fauna.WhaleSize;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.core.Direction;
 import net.minecraft.util.FastColor;
 
 /** Shared CPU composition: installed block pixels retain their native sixteen-texel world scale. */
 public final class WhaleTextureComposer {
-  public static final int SIZE = 1024;
+  // Keep the authored 1024-square UVs intact. The extra strips hold repeatable block tiles.
+  private static final int ART = 1024;
+  static final int REPEAT = 80;
+  public static final int SIZE = ART + 160;
 
   private WhaleTextureComposer() {}
 
@@ -59,6 +64,7 @@ public final class WhaleTextureComposer {
         if (sprite(surface)) textures(material(layout, surface), sprites);
       }
     }
+    sprites.add("minecraft:block/short_grass");
     var materials = new HashMap<String, Pixels>();
     for (var entry : layouts.entrySet()) {
       var layout = entry.getValue().getAsJsonObject();
@@ -80,6 +86,33 @@ public final class WhaleTextureComposer {
     for (String role : Set.of("skin", "coat", "edge", "growth"))
       textures(layout.getAsJsonObject(role), result);
     for (var slot : layout.getAsJsonArray("slots")) textures(slot.getAsJsonObject(), result);
+    var form = layout.get("variety").getAsString();
+    if (form.equals("stone") || form.equals("cherry")) {
+      for (var mineral :
+          new String[] {
+            "water_still",
+            "short_grass",
+            "gravel",
+            "moss_block",
+            "deepslate",
+            "tuff",
+            "calcite",
+            "blackstone",
+            "obsidian",
+            "prismarine",
+            "snow",
+            "blue_ice",
+            "mossy_cobblestone",
+            "andesite"
+          }) result.add("minecraft:block/" + mineral);
+      if (form.equals("stone"))
+        result.addAll(
+            Set.of(
+                "minecraft:block/oak_log",
+                "minecraft:block/oak_log_top",
+                "minecraft:block/oak_leaves"));
+      else result.add("minecraft:block/rooted_dirt");
+    }
     return Set.copyOf(result);
   }
 
@@ -150,15 +183,7 @@ public final class WhaleTextureComposer {
           String texture = selected.get(direction).getAsString();
           Pixels source = blocks.get(texture);
           // A moving habitat has no world block state to supply its foliage tint.
-          int tint =
-              switch (texture) {
-                case "minecraft:block/mangrove_leaves" -> 0xFF8DB127;
-                case "betterend:block/helix_tree_leaves" -> {
-                  int stage = Math.floorMod(cubePixels.x / 8 + cubePixels.z / 8, 8);
-                  yield FastColor.ARGB32.color(255, 237, 80 + 78 * stage / 7, 20);
-                }
-                default -> -1;
-              };
+          int tint = tint(texture, cubePixels.x, cubePixels.z);
           boolean sprite = sprite(surface);
           // A hanging sprite is a single bunch. The bottom rows contain
           // transparent space and cannot be repeated along the branch.
@@ -197,6 +222,166 @@ public final class WhaleTextureComposer {
     }
     eyes(output, layout, cubesByName);
     return new Pixels(SIZE, SIZE, output);
+  }
+
+  private static int tint(String texture, int x, int z) {
+    return switch (texture) {
+      case "minecraft:block/oak_leaves" -> 0xff74a048;
+      case "minecraft:block/short_grass" -> 0xff91bd59;
+      case "minecraft:block/water_still" -> 0xff4696e5;
+      case "minecraft:block/mangrove_leaves" -> 0xFF8DB127;
+      case "betterend:block/helix_tree_leaves" -> {
+        int stage = Math.floorMod(x / 8 + z / 8, 8);
+        yield FastColor.ARGB32.color(255, 237, 80 + 78 * stage / 7, 20);
+      }
+      default -> -1;
+    };
+  }
+
+  // The selected tree forms leave this square unused. Original leaf faces include
+  // cutouts for adjacent branches and cannot be stretched across a new crown.
+  private static final int TREE_START = 784;
+  private static final int TILE = 80;
+
+  static void trees(JsonObject model, Pixels atlas, Map<String, Pixels> blocks, WhaleSize size) {
+    var painted = new HashSet<Integer>();
+    var tiles = new HashMap<String, Integer>();
+    for (var bone :
+        model
+            .getAsJsonArray("minecraft:geometry")
+            .get(0)
+            .getAsJsonObject()
+            .getAsJsonArray("bones")) {
+      var cubes = bone.getAsJsonObject().getAsJsonArray("cubes");
+      if (cubes == null) continue;
+      for (var value : cubes) {
+        var cube = value.getAsJsonObject();
+        if (cube.has("blockMaterial")) {
+          tile(cube, atlas, blocks, tiles, WhaleSize.TRIAL_FACTOR);
+          continue;
+        }
+        if (!cube.has("treeMaterial")) continue;
+        var material = cube.getAsJsonObject("treeMaterial");
+        var dimensions = cube.getAsJsonArray("size");
+        var faces = new JsonObject();
+        int x = TREE_START + (cube.get("leaves").getAsBoolean() ? TILE : 0);
+        for (var side : Set.of("north", "south", "east", "west", "up", "down")) {
+          boolean cap = side.equals("up") || side.equals("down");
+          int y = TREE_START + (cap ? TILE : 0);
+          if (painted.add(x + y * SIZE)) {
+            String id = material.get(cap ? "top" : "side").getAsString();
+            var pixels = blocks.get(id);
+            int color = tint(id, x, y);
+            for (int v = 0; v < TILE; v++)
+              for (int u = 0; u < TILE; u++) {
+                int pixel = sample(pixels, u, v);
+                atlas.argb()[(y + v) * SIZE + x + u] =
+                    color == -1 ? pixel : FastColor.ARGB32.multiply(pixel, color);
+              }
+          }
+          int w =
+              Math.round(
+                  dimensions.get(side.equals("west") || side.equals("east") ? 2 : 0).getAsFloat()
+                      * size.factor());
+          int h = Math.round(dimensions.get(cap ? 2 : 1).getAsFloat() * size.factor());
+          if (w > TILE || h > TILE) throw new IllegalArgumentException("Tree exceeds texture tile");
+          var surface = new JsonObject();
+          surface.add("uv", pair(x, y));
+          surface.add("uv_size", pair(w, h));
+          faces.add(side, surface);
+        }
+        cube.add("uv", faces);
+      }
+    }
+  }
+
+  private static void tile(
+      JsonObject cube,
+      Pixels atlas,
+      Map<String, Pixels> blocks,
+      Map<String, Integer> tiles,
+      float scale) {
+    var material = cube.getAsJsonObject("blockMaterial");
+    var dimensions = cube.getAsJsonArray("size");
+    var faces = new JsonObject();
+    int hidden = cube.has("hidden") ? cube.get("hidden").getAsInt() : 0;
+    for (var direction : Direction.values()) {
+      if ((hidden & (1 << direction.get3DDataValue())) != 0) continue;
+      String side = direction.getName();
+      if (cube.has("pool") && !side.equals("up")) continue;
+      if (dimensions.get(2).getAsDouble() == 0 && !side.equals("south")) continue;
+      String id =
+          material
+              .get(
+                  switch (side) {
+                    case "up" -> "top";
+                    case "down" -> "bottom";
+                    default -> "side";
+                  })
+              .getAsString();
+      int shade = material.has("shade") ? material.get("shade").getAsInt() : 0;
+      int salt = material.has("salt") ? material.get("salt").getAsInt() : 0;
+      var key = id + ":" + shade + ":" + salt;
+      boolean fresh = !tiles.containsKey(key);
+      int index = tiles.computeIfAbsent(key, k -> tiles.size());
+      int column = ART / REPEAT, row = SIZE / REPEAT;
+      int x =
+          index < 2 * column
+              ? ART + (index / column) * REPEAT
+              : ((index - 2 * column) % row) * REPEAT;
+      int y =
+          index < 2 * column
+              ? (index % column) * REPEAT
+              : ART + ((index - 2 * column) / row) * REPEAT;
+      if (x + REPEAT > SIZE || y + REPEAT > SIZE)
+        throw new IllegalArgumentException("Too many habitat materials: " + tiles.keySet());
+      if (fresh) {
+        var pixels = java.util.Objects.requireNonNull(blocks.get(id), id);
+        int tint = tint(id, x, y);
+        if (id.equals("minecraft:block/water_still")) tint = 0xb24696e5;
+        for (int v = 0; v < REPEAT; v++)
+          for (int u = 0; u < REPEAT; u++) {
+            int color = sample(pixels, u + (salt & 15), v + ((salt >>> 5) & 15));
+            if (shade != 0) {
+              int red = (color >> 16) & 255, green = (color >> 8) & 255, blue = color & 255;
+              int n = Integer.rotateLeft((salt + u * 234321 + v * 1234198), 17);
+              double light = 1 + shade * .061 + .012 * (n & 3) - .018;
+              int sky = Math.max(shade, 0) * 3;
+              color =
+                  (color & 0xff000000)
+                      | (Math.min(255, (int) (red * light) + sky) << 16)
+                      | (Math.min(255, (int) (green * light) + sky) << 8)
+                      | Math.min(255, (int) (blue * light) + sky);
+            }
+            atlas.argb()[(y + v) * SIZE + x + u] =
+                tint == -1 ? color : FastColor.ARGB32.multiply(color, tint);
+          }
+      }
+      int w =
+          Math.max(
+              1,
+              Math.round(
+                  dimensions.get(side.equals("west") || side.equals("east") ? 2 : 0).getAsFloat()
+                      * scale));
+      int h =
+          Math.max(
+              1,
+              Math.round(
+                  dimensions.get(side.equals("up") || side.equals("down") ? 2 : 1).getAsFloat()
+                      * scale));
+      var face = new JsonObject();
+      face.add("uv", pair(x, y));
+      face.add("uv_size", pair(w, h));
+      faces.add(side, face);
+    }
+    cube.add("uv", faces);
+  }
+
+  private static JsonArray pair(int a, int b) {
+    var values = new JsonArray();
+    values.add(a);
+    values.add(b);
+    return values;
   }
 
   private static JsonObject material(JsonObject layout, JsonObject reference) {

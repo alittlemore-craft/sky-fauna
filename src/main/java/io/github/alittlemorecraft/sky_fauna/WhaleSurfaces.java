@@ -18,7 +18,12 @@ public final class WhaleSurfaces {
   public record Hit(SkyWhale whale, int part, Vec3 local, Vec3 position, Vec3 normal) {}
 
   public static List<SkyWhale> nearby(Level level, AABB bounds) {
-    return level.getEntitiesOfClass(SkyWhale.class, bounds.inflate(20), SkyWhale::isAlive);
+    var normal = bounds.inflate(WhaleSize.REACH);
+    return level.getEntitiesOfClass(
+        SkyWhale.class,
+        bounds.inflate(WhaleSize.TRIAL_REACH),
+        whale ->
+            whale.isAlive() && (whale.giantTrial() || normal.intersects(whale.getBoundingBox())));
   }
 
   public static Pose pose(SkyWhale whale, float partialTick) {
@@ -224,8 +229,7 @@ public final class WhaleSurfaces {
 
   private static boolean clearWorld(SkyWhale whale, Player player, Vec3 from, Vec3 to) {
     var level = player.level();
-    for (var other :
-        level.getEntitiesOfClass(SkyWhale.class, new AABB(from, to).inflate(20), SkyWhale::isAlive))
+    for (var other : nearby(level, new AABB(from, to)))
       if (other != whale && !clear(other, from, to, player)) return false;
     var box = player.getBoundingBox().move(from.subtract(player.position()));
     var delta = to.subtract(from);

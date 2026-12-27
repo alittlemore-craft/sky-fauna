@@ -16,6 +16,8 @@ import net.neoforged.neoforge.event.entity.living.LivingEvent;
 
 public final class WhaleWalking {
   private final SkyWhale whale;
+  private WhaleBack trial;
+  private long trialSeed;
   // Movement packets refer to the interpolated client pose, a few ticks behind the server.
   private final ArrayDeque<WhaleBack.Frame> frames = new ArrayDeque<>();
   private final Map<Integer, Jump> jumps = new HashMap<>();
@@ -28,6 +30,16 @@ public final class WhaleWalking {
 
   WhaleWalking(SkyWhale whale) {
     this.whale = whale;
+  }
+
+  WhaleBack back() {
+    if (!whale.giantTrial()) return WhaleBack.of(whale.getVariant(), whale.sizeClass());
+    long seed = whale.appearanceSeed();
+    if (trial == null || seed != trialSeed) {
+      trial = WhaleBack.trial(whale.getVariant(), seed);
+      trialSeed = seed;
+    }
+    return trial;
   }
 
   private WhaleBack.Frame sample() {
@@ -44,7 +56,7 @@ public final class WhaleWalking {
   private WhaleBack.Frame sample(Vec3 position, float yaw, float partialTick) {
     var delta = whale.position().subtract(whale.xo, whale.yo, whale.zo);
     double time = (whale.level().getGameTime() + whale.getId() * 37L + (double) partialTick) / 20.0;
-    return WhaleBack.of(whale.getVariant())
+    return back()
         .frame(
             position,
             yaw,
@@ -52,7 +64,8 @@ public final class WhaleWalking {
             time,
             delta,
             Mth.wrapDegrees(whale.getYRot() - whale.yRotO),
-            whale.songProgress(partialTick));
+            whale.songProgress(partialTick),
+            whale.breathProgress(partialTick));
   }
 
   private static boolean eligible(Player player) {
@@ -72,12 +85,7 @@ public final class WhaleWalking {
   }
 
   static List<SkyWhale> nearby(Player player, Vec3 delta) {
-    return player
-        .level()
-        .getEntitiesOfClass(
-            SkyWhale.class,
-            player.getBoundingBox().expandTowards(delta).inflate(20, 20, 20),
-            SkyWhale::isAlive);
+    return WhaleSurfaces.nearby(player.level(), player.getBoundingBox().expandTowards(delta));
   }
 
   private static WhaleFooting footing(Player player) {
@@ -101,19 +109,59 @@ public final class WhaleWalking {
     if (!eligible(player)) return false;
     var start = before.getBottomCenter();
     if (start.distanceToSqr(target) < 1e-10) return false;
-    var bounds = before.expandTowards(target.subtract(start)).inflate(20);
-    for (var whale : player.level().getEntitiesOfClass(SkyWhale.class, bounds, SkyWhale::isAlive)) {
+    var bounds = before.expandTowards(target.subtract(start));
+    for (var whale : WhaleSurfaces.nearby(player.level(), bounds)) {
       if (footing(player).blocksPacket(whale.walking.frames, start, target)) return true;
     }
     return false;
   }
 
+  public static double waterDepth(Player player, Vec3 point) {
+    if (player.isPassenger() || player.isSpectator()) return 0;
+    for (var whale : nearby(player, Vec3.ZERO)) {
+      if (!whale.giantTrial()) continue;
+      double depth = whale.walking.current().waterDepth(point);
+      if (depth > 0) return depth;
+    }
+    return 0;
+  }
+
+  public static double immersion(Player player) {
+    if (player.isPassenger() || player.isSpectator()) return 0;
+    double depth = 0;
+    for (var whale : nearby(player, Vec3.ZERO)) {
+      if (!whale.giantTrial()) continue;
+      depth =
+          Math.max(depth, footing(player).immersion(whale.walking.current(), player.position()));
+    }
+    return depth;
+  }
+
+  public static boolean submergedCamera(Player player, Vec3 point, float partialTick) {
+    if (player.isPassenger() || player.isSpectator()) return false;
+    for (var whale : nearby(player, Vec3.ZERO))
+      if (whale.giantTrial() && whale.walking.render(partialTick).waterDepth(point) > 0)
+        return true;
+    return false;
+  }
+
+  public static boolean freeToSurface(Player player, Vec3 offset) {
+    if (!eligible(player)) return true;
+    for (var whale : nearby(player, offset)) {
+      if (!whale.giantTrial()) continue;
+      var frame = whale.walking.current();
+      var swimmer = footing(player);
+      if (swimmer.immersion(frame, player.position()) > 0
+          && !swimmer.freeToSurface(frame, player.position().add(offset))) return false;
+    }
+    return true;
+  }
+
   public static boolean hasSupport(Player player) {
     if (!eligible(player)) return false;
     for (var whale : nearby(player, Vec3.ZERO)) {
-      for (var frame : whale.walking.frames) {
+      for (var frame : whale.walking.frames)
         if (footing(player).supported(frame, player.position(), .18)) return true;
-      }
     }
     return false;
   }
@@ -127,8 +175,9 @@ public final class WhaleWalking {
     }
     var previous = frames.peekFirst();
     WhaleBack.Frame current = null;
+    int range = WhaleSize.riderRangeSqr(whale.giantTrial());
     for (var player : whale.level().players()) {
-      if (player.distanceToSqr(whale) > 32 * 32
+      if (player.distanceToSqr(whale) > range
           || (!eligible(player) && !whale.level().isClientSide)) {
         jumps.remove(player.getId());
         continue;
@@ -252,6 +301,13 @@ public final class WhaleWalking {
     return travel <= .18 ? 0 : (float) (travel / (now - start.tick()));
   }
 
+  void reset() {
+    trial = null;
+    frames.clear();
+    jumps.clear();
+    strides.clear();
+  }
+
   WhaleBack.Frame current() {
     if (frames.isEmpty()) frames.addFirst(sample());
     return frames.getFirst();
@@ -286,8 +342,10 @@ public final class WhaleWalking {
     if (!simulatesMovement(player)) {
       // ServerPlayer.doTick applies gravity between packets. Preserve verified footing
       // without adding another horizontal displacement to the reported position.
-      if (!player.level().isClientSide && movement.y < 0 && hasSupport(player))
-        return new Vec3(movement.x, 0, movement.z);
+      if (!player.level().isClientSide
+          && movement.y < 0
+          && !player.isInWater()
+          && hasSupport(player)) return new Vec3(movement.x, 0, movement.z);
       return movement;
     }
     var result = movement;

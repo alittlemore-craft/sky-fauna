@@ -2,6 +2,22 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.1.0.alpha.8
+
+- Giant whale launches use a new network message. Both the client and server require Sky Fauna `0.1.0.alpha.8`.
+- Low mossy ledges cover the forehead and tail base of the stone giant. Open flowering branches follow the same slopes on the cherry giant.
+- Calves have shorter fins and a higher forehead. Giant whales carry larger habitats. Whales lift their heads to exhale and move their throats and jaws as they sing.
+- Stone giants in preview mode have rocky ledges along their flanks and fins. Cherry giants have flowering branches on their sides, fins and tail.
+- Both giants now show the outer faces of their blocks. Overlapping faces inside the same moving part no longer flicker.
+- Preview giants load with the game and move more evenly as they fly past.
+- Players can walk over the uneven terrain on both giants and swim in their pools as the whales turn.
+- Calves follow adults and leave only ordinary bone blocks. Rare giant whales yield more meat, blubber and valuable bone.
+- Preview whales swim and launch riders with their tails. They remain excluded from natural encounters.
+- A giant whale’s tail launches riders about 100 blocks up. Adult whales still launch riders 15 blocks. Normal fall damage applies.
+- Rays fly in file near cliffs and spread out over open valleys.
+- A wave of contractions passes from the largest cloud jelly through its colony. The group narrows at gaps and spreads out again.
+- Rare giant sky ray and long-necked flyer skeletons appear on broad, level ground in new chunks.
+
 ## 0.1.0.alpha.7
 
 - Jumping in place on a moving whale returns players to the same spot on its back. Standing still no longer triggers the walking animation.

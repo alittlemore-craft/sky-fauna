@@ -3,7 +3,9 @@ package io.github.alittlemorecraft.sky_fauna.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.alittlemorecraft.sky_fauna.WhaleBody;
 import io.github.alittlemorecraft.sky_fauna.WhaleProp;
+import io.github.alittlemorecraft.sky_fauna.WhaleSize;
 import io.github.alittlemorecraft.sky_fauna.WhaleSwim;
 import io.github.alittlemorecraft.sky_fauna.WhaleVariant;
 import io.github.alittlemorecraft.sky_fauna.client.WhaleTextureComposer.Pixels;
@@ -423,8 +425,14 @@ public final class WhaleAttachmentTest {
     return high > low ? (top ? high : low) : Double.NaN;
   }
 
+  private static List<Part> adult(WhaleVariant form) throws IOException {
+    var geometry = read("geo/whales/" + form.id() + ".geo.json");
+    var layout = read("whales/material_layout.json").getAsJsonObject(form.id());
+    return parts(WhaleBody.shape(geometry, layout, WhaleSize.ADULT));
+  }
+
   public static double underside(WhaleVariant form, double song, Vec3 position) throws IOException {
-    var parts = parts(read("geo/whales/" + form.id() + ".geo.json"));
+    var parts = adult(form);
     var swim = WhaleSwim.read(read("animations/whales/" + form.swimClip() + ".animation.json"));
     double bottom = Double.POSITIVE_INFINITY;
     for (var group : pose(parts, swim, swim.frame(0, 0, 0, 0, song), null)) {
@@ -437,7 +445,7 @@ public final class WhaleAttachmentTest {
   }
 
   public static List<Vec3> surface(WhaleVariant form, double time, double turn) throws IOException {
-    var parts = parts(read("geo/whales/" + form.id() + ".geo.json"));
+    var parts = adult(form);
     var swim = WhaleSwim.read(read("animations/whales/" + form.swimClip() + ".animation.json"));
     var slots = new java.util.HashMap<Long, Double>();
     for (var group : pose(parts, swim, swim.frame(time, .18, .07, turn), null))
@@ -742,6 +750,114 @@ public final class WhaleAttachmentTest {
       throw new AssertionError("Missing trunk or duplicate leaf seam");
   }
 
+  private static void checkTreePixels(JsonObject original, JsonObject model, WhaleSize size) {
+    var occupied = new java.util.BitSet();
+    for (var source : List.of(original, model)) {
+      for (var bone :
+          source
+              .getAsJsonArray("minecraft:geometry")
+              .get(0)
+              .getAsJsonObject()
+              .getAsJsonArray("bones")) {
+        var cubes = bone.getAsJsonObject().getAsJsonArray("cubes");
+        if (cubes == null) continue;
+        for (var entry : cubes) {
+          var cube = entry.getAsJsonObject();
+          if (source == model && !cube.has("treeMaterial")) continue;
+          for (var side : cube.getAsJsonObject("uv").keySet()) {
+            var rect = WhaleTextureComposer.face(cube, side);
+            int tile = WhaleTextureComposer.SIZE;
+            if (source == original) {
+              for (int y = rect[1] + Math.min(0, rect[3]);
+                  y < rect[1] + Math.max(0, rect[3]);
+                  y++) {
+                int start = y * tile + rect[0];
+                occupied.set(start, start + rect[2]);
+              }
+            } else {
+              var dims = cube.getAsJsonArray("size");
+              int horizontal = side.equals("west") || side.equals("east") ? 2 : 0;
+              int vertical = side.equals("up") || side.equals("down") ? 2 : 1;
+              if (Math.abs(dims.get(horizontal).getAsDouble() * size.factor() - rect[2]) > .01
+                  || Math.abs(dims.get(vertical).getAsDouble() * size.factor() - rect[3]) > .01)
+                throw new AssertionError("Distorted tree face " + side);
+              for (int y = rect[1]; y < rect[1] + rect[3]; y++) {
+                int start = y * tile + rect[0];
+                if (!occupied.get(start, start + rect[2]).isEmpty())
+                  throw new AssertionError("Tree overwrites adult atlas");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static void checkTrialStroke(WhaleSwim swim, double period) {
+    for (String name :
+        List.of(
+            "pectoral_fin_left",
+            "pectoral_fin_right",
+            "flipper_tip_left",
+            "flipper_tip_right",
+            "tail",
+            "tail_flukes")) {
+      double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY, previous = Double.NaN;
+      for (int i = 0; i <= 2000; i++) {
+        int sign = i % 2 == 0 ? -1 : 1;
+        var frame = swim.frame(i * period / 2000, i % 2 * .38, sign * .12, sign * 8, 1, 1);
+        if (swim.pose("head", frame) != null || swim.pose("body", frame) != null)
+          throw new AssertionError("Giant habitat shifted during stroke");
+        var rotation = swim.pose(name, frame).rotation();
+        double angle = name.startsWith("tail") ? rotation.x : rotation.z;
+        if (!Double.isFinite(angle) || Math.abs(angle - previous) > 1)
+          throw new AssertionError("Discontinuous stroke on " + name);
+        previous = angle;
+        min = Math.min(min, angle);
+        max = Math.max(max, angle);
+      }
+      if (max - min < 14) throw new AssertionError("Missing stroke on " + name);
+    }
+  }
+
+  private static void outflow(JsonObject model) {
+    var pools = new ArrayList<Vector3f[]>();
+    var ledges = new ArrayList<Vector3f[]>();
+    for (var bone :
+        model
+            .getAsJsonArray("minecraft:geometry")
+            .get(0)
+            .getAsJsonObject()
+            .getAsJsonArray("bones")) {
+      for (var raw : bone.getAsJsonObject().getAsJsonArray("cubes")) {
+        var cube = raw.getAsJsonObject();
+        if (!cube.has("blockMaterial")
+            || !cube.getAsJsonObject("blockMaterial")
+                .get("side")
+                .getAsString()
+                .endsWith("/water_still")
+            || !cube.getAsJsonObject("uv").has("up")) continue;
+        var origin = vector(cube.getAsJsonArray("origin"));
+        var end = vector(cube.getAsJsonArray("size")).add(origin);
+        if (cube.has("pool")) pools.add(new Vector3f[] {origin, end});
+        else if (end.x - origin.x > 16 / WhaleSize.TRIAL_FACTOR)
+          ledges.add(new Vector3f[] {origin, end});
+      }
+    }
+    if (ledges.isEmpty()) throw new AssertionError("Missing waterfall outlet");
+    for (var lip : ledges) {
+      boolean joined =
+          pools.stream()
+              .anyMatch(
+                  pool ->
+                      Math.abs(pool[1].y - lip[1].y) < EPS
+                          && Math.min(pool[1].z, lip[1].z) > Math.max(pool[0].z, lip[0].z) + EPS
+                          && (Math.abs(pool[1].x - lip[0].x) < EPS
+                              || Math.abs(pool[0].x - lip[1].x) < EPS));
+      if (!joined) throw new AssertionError("Waterfall does not meet pool at " + lip[0]);
+    }
+  }
+
   public static void main(String[] args) throws IOException {
     checkCanopy();
     // A replacement block model can use a cut-up atlas even at the original resolution.
@@ -776,6 +892,34 @@ public final class WhaleAttachmentTest {
       if (!(length > 0 && Double.isFinite(length)))
         throw new AssertionError("Invalid animation length for " + form);
       var failures = new TreeSet<String>();
+      for (var size : WhaleSize.values()) {
+        var model = WhaleBody.shape(geometry, layout, size);
+        WhaleTextureComposer.trees(model, atlas, materials, size);
+        checkTreePixels(geometry, model, size);
+        var shaped = parts(model);
+        WhaleMesh.bake(model);
+        var loose = new TreeSet<String>();
+        for (int phase = 0; phase < 8; phase++) {
+          var frame = swim.frame(phase * length / 8, .18, .07, 8, phase % 2, (phase / 2) % 2);
+          check(shaped, swim, frame, null, loose);
+        }
+        for (var part : loose) failures.add(size + " " + part);
+      }
+      if (form == WhaleVariant.STONE || form == WhaleVariant.CHERRY) {
+        checkTrialStroke(swim.forTrial(), length);
+        // Preview textures survive resource reload as a per-form subset of the full material map.
+        var tiles = new HashMap<String, Pixels>();
+        for (var id : WhaleTextureComposer.requiredTextureIds(layout))
+          tiles.put(id, materials.get(id));
+        for (long seed : new long[] {1, 17, 241}) {
+          var model = WhaleBody.shape(geometry, layout, WhaleSize.GIANT, seed);
+          var preview = WhaleTextureComposer.compose(form.id(), geometry, layout, tiles);
+          WhaleTextureComposer.trees(model, preview, tiles, WhaleSize.GIANT);
+          outflow(model);
+          GiantShellTest.check(
+              model, WhaleMesh.bake(model), swim.forTrial(), form + " " + seed, failures);
+        }
+      }
       checkRidges(parts, failures);
       var audit = checkSprites(geometry, layout, atlas, parts, failures);
 
@@ -796,6 +940,6 @@ public final class WhaleAttachmentTest {
       System.out.println(form + " unattached: " + failures);
       failed |= !failures.isEmpty();
     }
-    if (failed) throw new AssertionError("Disconnected whale parts");
+    if (failed) throw new AssertionError("Invalid whale geometry or attachments");
   }
 }

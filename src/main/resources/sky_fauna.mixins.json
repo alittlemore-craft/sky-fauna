@@ -3,10 +3,11 @@
   "minVersion": "0.8",
   "package": "io.github.alittlemorecraft.sky_fauna.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["WhaleStrideMixin", "WhaleRenderMixin"],
+  "client": ["WhaleCameraMixin", "WhaleStrideMixin", "WhaleRenderMixin"],
   "mixins": [
     "WhaleCollisionMixin",
     "WhaleEdgeMixin",
+    "WhaleWaterMixin",
     "WhaleSupportMixin"
   ],
   "injectors": {

@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.sky_fauna;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -53,6 +54,18 @@ final class CloudJellyNavigation {
       if (!moved.intersects(block)) continue;
       var face = nearestFace(moved, block);
       velocity = velocity.add(face.out.scale(Math.min(.65, .002 - face.gap)));
+    }
+    if (SableFauna.available()
+        && jelly.level() instanceof ServerLevel level
+        && SableFauna.intersectsTerrain(level, body.expandTowards(velocity.scale(24)))) {
+      for (var option :
+          List.of(
+              velocity.yRot(1.2F), velocity.yRot(-1.2F), velocity.scale(-1), new Vec3(0, .12, 0))) {
+        if (!FaunaEncounters.clear(level, body.expandTowards(option.scale(24)))) continue;
+        jelly.turnAway(option.normalize(), now);
+        return option;
+      }
+      return Vec3.ZERO;
     }
     return velocity;
   }

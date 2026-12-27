@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 final class WhaleTail {
@@ -18,6 +19,7 @@ final class WhaleTail {
   private static final int WINDUP = 24;
   // The nearest packet step to a 15-block rise under normal gravity and air drag.
   static final double LAUNCH_SPEED = 1.693;
+  static final double GIANT_SPEED = 5.33255;
   private final SkyWhale whale;
   private int nextFlick;
   private int warnedAt = -1;
@@ -27,9 +29,7 @@ final class WhaleTail {
   }
 
   void tick(WhaleBack.Frame previous, WhaleBack.Frame frame, Iterable<WhaleBack.Frame> history) {
-    if (!(whale.level() instanceof ServerLevel level)
-        || !whale.countsAsEncounter()
-        || whale.isNoAi()) return;
+    if (!(whale.level() instanceof ServerLevel level) || !whale.isAlive() || whale.isNoAi()) return;
     int now = whale.tickCount;
     double stroke = frame.strokeHeight() - previous.strokeHeight();
     boolean falling = stroke < -.015;
@@ -42,9 +42,10 @@ final class WhaleTail {
     if (warnedAt >= 0 && now - warnedAt > 100) warnedAt = -1;
     boolean flick = warnedAt >= 0 && now - warnedAt >= WINDUP && stroke > .015;
     boolean rider = false;
+    int range = WhaleSize.riderRangeSqr(whale.giantTrial());
     for (var player : level.players()) {
       if (!player.isAlive()
-          || player.distanceToSqr(whale) > 32 * 32
+          || player.distanceToSqr(whale) > range
           || player.isPassenger()
           || player.isSpectator()
           || player.getAbilities().flying) continue;
@@ -56,10 +57,12 @@ final class WhaleTail {
       rider = true;
       if (flick) {
         var travel = player.getKnownMovement();
-        player.setDeltaMovement(travel.x, LAUNCH_SPEED, travel.z);
+        boolean giant = whale.sizeClass() == WhaleSize.GIANT;
+        player.setDeltaMovement(travel.x, giant ? GIANT_SPEED : LAUNCH_SPEED, travel.z);
         // Waiting for hurtMarked would apply gravity before the client gets its first step.
         var launch = new ClientboundSetEntityMotionPacket(player);
         level.getChunkSource().broadcastAndSend(player, launch);
+        if (giant) PacketDistributor.sendToPlayer(player, new GiantLaunch());
       }
     }
     if (flick || !rider) warnedAt = -1;

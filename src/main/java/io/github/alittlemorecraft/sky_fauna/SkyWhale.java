@@ -1,5 +1,7 @@
 package io.github.alittlemorecraft.sky_fauna;
 
+import io.github.alittlemorecraft.sky_fauna.client.WhaleBreath;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -28,6 +30,7 @@ import org.jetbrains.annotations.Nullable;
 public final class SkyWhale extends FlyingMob {
   public static final String VARIANT_TAG = "WhaleVariant";
   public static final String PREVIEW_TAG = "aeroscapes_reimagine.whale_preview";
+  private static final String TRIAL_TAG = "GiantTrial";
   private static final String OLD_VARIANT_TAG = "AeroscapesWhaleVariety";
   private static final String DISTANT_TICKS_TAG = "WhaleDistantTicks";
   private static final String NEXT_REPLY_TAG = "WhaleNextReply";
@@ -36,17 +39,26 @@ public final class SkyWhale extends FlyingMob {
   public static final int DISTANT_GRACE_TICKS = 2400;
   private static final EntityDataAccessor<Integer> FORM =
       SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.INT);
+  private static final EntityDataAccessor<Integer> SIZE =
+      SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.INT);
+  final WhaleFamily family = new WhaleFamily();
   private static final EntityDataAccessor<Boolean> EFFORT =
       SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.BOOLEAN);
+  private static final EntityDataAccessor<Boolean> GIANT_TRIAL =
+      SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.BOOLEAN);
   private static final int RETREAT_TICKS = 100;
+  private static final EntityDataAccessor<Float> TRIAL_HEADING =
+      SynchedEntityData.defineId(SkyWhale.class, EntityDataSerializers.FLOAT);
   private static final int PROBE_INTERVAL = 6;
-  private static final float TURN_STEP = 12;
+  private float courseYaw = Float.NaN;
+  private float smoothYaw = Float.NaN;
   private static final int[] DIVERSION_ANGLES = {25, -25, 55, -55, 100, -100, 160, -160};
   private static final double CRUISE_SPEED = 0.18;
   private static final double RETREAT_SPEED = 0.38;
   final WhaleWalking walking = new WhaleWalking(this);
   final WhaleTail tail = new WhaleTail(this);
   private final AerialHitPart[] parts = new AerialHitPart[WhaleAnatomy.HIT_SECTIONS.size()];
+  private boolean manualTrial;
   private float routeHeading = Float.NaN;
   private double routeAltitude = Double.NaN;
   private int nextTurn;
@@ -81,7 +93,67 @@ public final class SkyWhale extends FlyingMob {
     super.defineSynchedData(builder);
     builder.define(FORM, WhaleVariant.STONE.ordinal());
     builder.define(EFFORT, false);
+    builder.define(SIZE, WhaleSize.ADULT.ordinal());
     builder.define(SONG_START, -1000L);
+    builder.define(GIANT_TRIAL, false);
+    builder.define(TRIAL_HEADING, Float.NaN);
+  }
+
+  public WhaleSize sizeClass() {
+    return WhaleSize.at(entityData.get(SIZE));
+  }
+
+  public void setSizeClass(WhaleSize size) {
+    entityData.set(SIZE, size.ordinal());
+  }
+
+  @Override
+  public boolean addTag(String tag) {
+    boolean added = super.addTag(tag);
+    if (added && PREVIEW_TAG.equals(tag) && !level().isClientSide)
+      entityData.set(GIANT_TRIAL, true);
+    return added;
+  }
+
+  @Override
+  public boolean removeTag(String tag) {
+    boolean removed = super.removeTag(tag);
+    if (removed && PREVIEW_TAG.equals(tag) && !level().isClientSide)
+      entityData.set(GIANT_TRIAL, manualTrial);
+    return removed;
+  }
+
+  private boolean trialFor(WhaleVariant form) {
+    return entityData.get(GIANT_TRIAL)
+        && sizeClass() == WhaleSize.GIANT
+        && (form == WhaleVariant.STONE || form == WhaleVariant.CHERRY);
+  }
+
+  public boolean giantTrial() {
+    return trialFor(savedVariant());
+  }
+
+  public long appearanceSeed() {
+    var seeds = WhaleSize.TRIAL_SEEDS;
+    return seeds.get(Math.floorMod(getUUID().hashCode(), seeds.size()));
+  }
+
+  @Override
+  protected float sanitizeScale(float scale) {
+    return super.sanitizeScale(scale)
+        * (giantTrial() ? WhaleSize.TRIAL_FACTOR : sizeClass().factor());
+  }
+
+  @Override
+  public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+    super.onSyncedDataUpdated(key);
+    if (key.equals(SIZE)
+        || key.equals(GIANT_TRIAL)
+        || key.equals(FORM) && entityData.get(GIANT_TRIAL)) {
+      walking.reset();
+      refreshDimensions();
+      positionParts();
+    }
   }
 
   public WhaleVariant getVariant() {
@@ -160,12 +232,26 @@ public final class SkyWhale extends FlyingMob {
 
   @Override
   public void aiStep() {
-    // The pack can reset NoAI after the preview command has placed the whale.
-    if (!level().isClientSide && getTags().contains(PREVIEW_TAG)) {
-      if (!isNoAi()) setNoAi(true);
-      setDeltaMovement(Vec3.ZERO);
-    }
     super.aiStep();
+    if (giantTrial() && !isNoAi()) {
+      // One vanilla rotation packet step moves the bow by over a block.
+      if (level().isClientSide) {
+        float target = entityData.get(TRIAL_HEADING);
+        if (Float.isFinite(target)) {
+          smoothYaw = Float.isFinite(smoothYaw) ? Mth.rotLerp(.5F, smoothYaw, target) : target;
+          orient(smoothYaw);
+        }
+      } else {
+        if (Float.isFinite(courseYaw))
+          orient(Mth.approachDegrees(getYRot(), courseYaw, WhaleSize.TRIAL_TURN / PROBE_INTERVAL));
+        entityData.set(TRIAL_HEADING, getYRot());
+        // Heading changes already force tracking packets between regular position updates.
+        // Keep the same cadence through a straight glide for vanilla interpolation.
+        if (flight.lengthSqr() > 0) hasImpulse = true;
+      }
+    } else {
+      courseYaw = smoothYaw = Float.NaN;
+    }
     // Off-camera clients can interpolate movement in aiStep without running tick.
     walking.tick();
   }
@@ -176,18 +262,71 @@ public final class SkyWhale extends FlyingMob {
     positionParts();
     if (level().isClientSide
         && tickCount % 3 == 0
-        && Math.abs(Mth.wrapDegrees(getYRot() - yRotO)) > .5F
+        && Math.abs(Mth.wrapDegrees(getYRot() - yRotO)) > (giantTrial() ? .08F : .5F)
         && getVariant() == WhaleVariant.CHERRY) {
       var crown =
-          new Vec3(random.nextBoolean() ? -3 : 3, 9.9, 1.5 + random.nextDouble())
-              .scale(getScale())
-              .yRot(-getYRot() * Mth.DEG_TO_RAD)
-              .add(position());
+          giantTrial()
+              ? walking
+                  .current()
+                  .crown()
+                  .add(random.nextDouble() * 2 - 1, .1, random.nextDouble() * 2 - 1)
+              : new Vec3(random.nextBoolean() ? -3 : 3, 9.9, 1.5 + random.nextDouble())
+                  .scale(getScale())
+                  .yRot(-getYRot() * Mth.DEG_TO_RAD)
+                  .add(position());
       level().addParticle(ParticleTypes.CHERRY_LEAVES, crown.x, crown.y, crown.z, 0, 0, 0);
+    }
+    if (level().isClientSide && isAlive() && !isNoAi()) {
+      int cycle = breathTick();
+      if (cycle >= 24 && cycle < 40) exhale(cycle);
     }
     lastEffort = swimEffort;
     swimEffort = Mth.approach(swimEffort, entityData.get(EFFORT) ? 1 : .55F, .03F);
     if (musician != null && level() instanceof ServerLevel server) answerMusic(server, musician);
+  }
+
+  private int breathTick() {
+    return Math.floorMod(level().getGameTime() + getUUID().getLeastSignificantBits(), 280);
+  }
+
+  public float breathProgress(float partialTick) {
+    float age = breathTick() + partialTick;
+    return isNoAi() || age >= 64 ? 0 : Mth.sin(age * Mth.PI / 64);
+  }
+
+  private void exhale(int age) {
+    var point = walking.render(0).blowhole();
+    var effect =
+        switch (getVariant()) {
+          case CHERRY -> ParticleTypes.CHERRY_LEAVES;
+          case SNOW, ICE_STARFIELD -> ParticleTypes.SNOWFLAKE;
+          case LAVA, BASALT, UPSIDE_DOWN, BONE_REEF -> ParticleTypes.ASH;
+          case SOUL_VALLEY -> ParticleTypes.SOUL_FIRE_FLAME;
+          case FUNGAL, END_FUNGAL, ROOTED, MOSS, REDWOOD, MANGROVE, WISTERIA ->
+              ParticleTypes.SPORE_BLOSSOM_AIR;
+          case END_CRYSTAL, AMBER, UMBRELLA -> ParticleTypes.END_ROD;
+          case REEF -> ParticleTypes.SPLASH;
+          case BADLANDS, SANDSTONE -> ParticleTypes.WHITE_ASH;
+          default -> ParticleTypes.CLOUD;
+        };
+    boolean extended = WhaleBreath.extendRange(point);
+    double strength = Math.sin((age - 24) * Math.PI / 16);
+    double rise = .19 + .18 * strength;
+    // Falling particles such as petals ignore upward velocity. Emit them along the jet.
+    for (int i = 0; i < 6; i++) {
+      double x = (random.nextDouble() - .5) * .15;
+      double z = (random.nextDouble() - .5) * .15;
+      level()
+          .addParticle(
+              i % 2 == 0 ? ParticleTypes.CLOUD : effect,
+              extended,
+              point.x + x,
+              point.y + .08 + getScale() * strength * i * .55,
+              point.z + z,
+              x,
+              rise,
+              z);
+    }
   }
 
   boolean busySinging(long now) {
@@ -259,8 +398,27 @@ public final class SkyWhale extends FlyingMob {
     return envelope * (.75F + .25F * Mth.sin(age * .15F));
   }
 
+  private float turnStep() {
+    // The tip of a test giant's tail travels more than twelve blocks on a normal turn.
+    return giantTrial() ? WhaleSize.TRIAL_TURN : 12F;
+  }
+
+  private List<AABB> clearance(WhaleVariant form, Vec3 position, float heading) {
+    // The preview command checks the next habitat before changing the active one.
+    boolean trial = trialFor(form);
+    float scale = getScale();
+    if (trial != giantTrial()) {
+      float ratio = WhaleSize.TRIAL_FACTOR / sizeClass().factor();
+      scale *= trial ? ratio : 1 / ratio;
+    }
+    if (!trial) return WhaleAnatomy.clearance(form, position, heading, scale);
+    var back = form == getVariant() ? walking.back() : WhaleBack.trial(form, appearanceSeed());
+    return WhaleAnatomy.trialClearance(back, position, heading, scale);
+  }
+
   private void positionParts() {
-    var targets = WhaleAnatomy.hitBounds(position(), getYRot(), getScale());
+    var targets =
+        WhaleAnatomy.hitBounds(position(), getYRot(), getScale(), sizeClass(), giantTrial());
     for (int index = 0; index < parts.length; index++) parts[index].place(targets.get(index));
   }
 
@@ -270,14 +428,21 @@ public final class SkyWhale extends FlyingMob {
     if (!Float.isFinite(routeHeading)) routeHeading = getYRot();
     if (!Double.isFinite(routeAltitude)) routeAltitude = getY();
     boolean retreating = isRetreating();
+    var follow = sizeClass() == WhaleSize.CALF ? family.direction(level, this) : null;
+    if (!retreating && follow != null && !Float.isFinite(escapeHeading)) {
+      var course = follow.scale(.08);
+      if (course.lengthSqr() > .38 * .38) course = course.normalize().scale(.38);
+      if (steerEscort(level, course)) return;
+    }
     if (!retreating
+        && follow == null
         && escortVelocity != null
         && !Float.isFinite(escapeHeading)
         && steerEscort(level, escortVelocity)) return;
     Vec3 goal =
         retreating && retreatOrigin != null
             ? position().subtract(retreatOrigin)
-            : escortDirection();
+            : follow != null ? follow : escortDirection();
     boolean effort = retreating || goal != null && goal.lengthSqr() > 144;
     entityData.set(EFFORT, effort);
     if (goal == null && tickCount >= nextTurn) {
@@ -297,7 +462,7 @@ public final class SkyWhale extends FlyingMob {
         velocity.horizontalDistanceSqr() > .00001
             ? (float) Math.toDegrees(Math.atan2(-velocity.x, velocity.z))
             : getYRot();
-    heading = Mth.approachDegrees(getYRot(), heading, 3F);
+    heading = Mth.approachDegrees(getYRot(), heading, Math.min(turnStep(), 3F));
     if (velocity.lengthSqr() > 0 && !hasCourseClearance(level, heading, velocity, 2)) {
       probeAt = tickCount;
       return false;
@@ -337,14 +502,14 @@ public final class SkyWhale extends FlyingMob {
     // All forward courses converge on the same two first turns. Commit to one
     // way out instead of undoing the last turn when the next one is blocked.
     escapeHeading = getYRot() + 120;
-    if (!hasCourseClearance(level, getYRot() + TURN_STEP, Vec3.ZERO, 0)
-        && hasCourseClearance(level, getYRot() - TURN_STEP, Vec3.ZERO, 0))
+    if (!hasCourseClearance(level, getYRot() + turnStep(), Vec3.ZERO, 0)
+        && hasCourseClearance(level, getYRot() - turnStep(), Vec3.ZERO, 0))
       escapeHeading = getYRot() - 120;
     escape(level, effort);
   }
 
   private void escape(ServerLevel level, boolean effort) {
-    float heading = Mth.approachDegrees(getYRot(), escapeHeading, TURN_STEP);
+    float heading = Mth.approachDegrees(getYRot(), escapeHeading, turnStep());
     if (hasCourseClearance(level, heading, Vec3.ZERO, 0)) {
       escapeMotion.reset();
       var step =
@@ -377,7 +542,7 @@ public final class SkyWhale extends FlyingMob {
     if (!canTickAfter(level, step)
         || !canTickAfter(level, sweep)
         || !hasFlightClearance(level, position().add(sweep), getYRot())) return false;
-    for (var box : WhaleAnatomy.clearance(getVariant(), position(), getYRot(), getScale())) {
+    for (var box : clearance(getVariant(), position(), getYRot())) {
       var expanded = box.expandTowards(sweep);
       for (var axis : Direction.Axis.values()) {
         double offset = sweep.get(axis);
@@ -397,7 +562,7 @@ public final class SkyWhale extends FlyingMob {
 
   private boolean tryCourse(
       ServerLevel level, float wanted, double rise, boolean effort, boolean diversion) {
-    float heading = Mth.approachDegrees(getYRot(), wanted, TURN_STEP);
+    float heading = Mth.approachDegrees(getYRot(), wanted, turnStep());
     Vec3 direction = Vec3.directionFromRotation(0, heading);
     double speed = effort ? RETREAT_SPEED : CRUISE_SPEED;
     Vec3 velocity = direction.scale(speed).add(0, rise, 0);
@@ -412,6 +577,11 @@ public final class SkyWhale extends FlyingMob {
   }
 
   private void face(float heading) {
+    if (giantTrial()) courseYaw = heading;
+    else orient(heading);
+  }
+
+  private void orient(float heading) {
     setYRot(heading);
     setYBodyRot(heading);
     setYHeadRot(heading);
@@ -423,7 +593,7 @@ public final class SkyWhale extends FlyingMob {
     if (!canTickAfter(level, velocity) || !canTickAfter(level, sweep)) return false;
     float halfway = Mth.rotLerp(.5F, getYRot(), heading);
     if (!hasFlightClearance(level, position(), halfway)) return false;
-    var sections = WhaleAnatomy.clearance(getVariant(), position(), heading, getScale());
+    var sections = clearance(getVariant(), position(), heading);
     for (AABB section : sections)
       if (!Whales.clear(level, this, section.expandTowards(sweep))) return false;
     return true;
@@ -440,7 +610,7 @@ public final class SkyWhale extends FlyingMob {
 
   public boolean hasFlightClearance(
       ServerLevel level, Vec3 position, float heading, WhaleVariant form) {
-    var current = WhaleAnatomy.clearance(form, position, heading, getScale());
+    var current = clearance(form, position, heading);
     for (AABB section : current) if (!Whales.clear(level, this, section)) return false;
     return true;
   }
@@ -451,8 +621,7 @@ public final class SkyWhale extends FlyingMob {
 
   public AABB clearanceBounds(Vec3 position, float heading) {
     AABB bounds = getBoundingBox().move(position.subtract(this.position()));
-    for (AABB section : WhaleAnatomy.clearance(getVariant(), position, heading, getScale()))
-      bounds = bounds.minmax(section);
+    for (AABB section : clearance(getVariant(), position, heading)) bounds = bounds.minmax(section);
     return bounds;
   }
 
@@ -463,7 +632,7 @@ public final class SkyWhale extends FlyingMob {
 
   @Override
   public boolean shouldRenderAtSqrDistance(double distance) {
-    double range = 192 * getViewScale();
+    double range = 192 * getViewScale() + (giantTrial() ? WhaleSize.TRIAL_REACH : 0);
     return distance < range * range;
   }
 
@@ -541,6 +710,9 @@ public final class SkyWhale extends FlyingMob {
   public void addAdditionalSaveData(CompoundTag tag) {
     super.addAdditionalSaveData(tag);
     tag.putString(VARIANT_TAG, savedVariant().id());
+    tag.putString("WhaleSize", sizeClass().id());
+    if (manualTrial) tag.putBoolean(TRIAL_TAG, true);
+    if (sizeClass() == WhaleSize.CALF) family.save(tag);
     tag.putInt(DISTANT_TICKS_TAG, distantTicks);
     if (nextReply > level().getGameTime()) tag.putLong(NEXT_REPLY_TAG, nextReply);
   }
@@ -549,9 +721,13 @@ public final class SkyWhale extends FlyingMob {
   public void readAdditionalSaveData(CompoundTag tag) {
     super.readAdditionalSaveData(tag);
     nextReply = tag.getLong(NEXT_REPLY_TAG);
+    setSizeClass(WhaleSize.fromId(tag.getString("WhaleSize")));
+    if (sizeClass() == WhaleSize.CALF) family.load(tag);
     setVariant(
         WhaleVariant.fromId(
             tag.getString(tag.contains(VARIANT_TAG) ? VARIANT_TAG : OLD_VARIANT_TAG)));
+    manualTrial = tag.getBoolean(TRIAL_TAG);
+    entityData.set(GIANT_TRIAL, manualTrial || getTags().contains(PREVIEW_TAG));
     distantTicks =
         Mth.clamp(
             tag.contains(DISTANT_TICKS_TAG)
@@ -563,6 +739,7 @@ public final class SkyWhale extends FlyingMob {
     if (getPersistentData().hasUUID("aeroscapes_reimagine:whale_preview")) {
       addTag(PREVIEW_TAG);
       setSilent(false);
+      setNoAi(false);
     }
   }
 }

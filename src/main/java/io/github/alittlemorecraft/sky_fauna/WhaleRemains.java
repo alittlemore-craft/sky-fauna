@@ -38,8 +38,8 @@ final class WhaleRemains {
 
   private WhaleRemains() {}
 
-  static void spawn(ServerLevel level, Vec3 centre, float yaw) {
-    var states = skeleton(level.getRandom());
+  static void spawn(ServerLevel level, Vec3 centre, float yaw, WhaleSize size) {
+    var states = skeleton(level.getRandom(), size);
     var rotation =
         switch (Direction.fromYRot(yaw)) {
           case SOUTH -> Rotation.CLOCKWISE_180;
@@ -212,15 +212,16 @@ final class WhaleRemains {
     return result;
   }
 
-  private static Map<BlockPos, BlockState> skeleton(RandomSource random) {
+  private static Map<BlockPos, BlockState> skeleton(RandomSource random, WhaleSize size) {
     var states = new LinkedHashMap<BlockPos, BlockState>();
-    WhaleCarcassShape.create()
+    (size == WhaleSize.CALF ? WhaleCarcassShape.calf() : WhaleCarcassShape.create())
         .forEach(
             (pos, axis) ->
                 states.put(
                     pos,
                     Blocks.BONE_BLOCK.defaultBlockState().setValue(RotatedPillarBlock.AXIS, axis)));
 
+    if (size == WhaleSize.CALF) return states;
     var intact = FaunaMaterials.WHALE_BONE_BLOCK.get().defaultBlockState();
     var cracked = FaunaMaterials.CRACKED_WHALE_BONE_BLOCK.get().defaultBlockState();
     for (int z : new int[] {-9, -8, -7}) {
@@ -235,6 +236,6 @@ final class WhaleRemains {
         .forEach(
             (point, tissue) ->
                 states.put(point, tissue == WhaleTissue.Material.MEAT ? meat : blubber));
-    return states;
+    return size == WhaleSize.GIANT ? WhaleCarcassShape.giant(states) : states;
   }
 }

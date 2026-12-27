@@ -26,9 +26,11 @@ final class WhaleMine {
     blocks = context.getBlockRenderDispatcher();
   }
 
-  void render(WhaleProp prop, PoseStack poses, MultiBufferSource buffers, int light) {
+  void render(
+      WhaleProp prop, PoseStack poses, MultiBufferSource buffers, int light, float plantScale) {
     poses.pushPose();
     poses.translate(prop.base().x, prop.base().y, prop.base().z);
+    if (prop.kind() == WhaleProp.Kind.DEAD_BUSH) poses.scale(plantScale, plantScale, plantScale);
     if (prop.kind() == WhaleProp.Kind.MINECART) {
       // Flat rail height plus MinecartRenderer's model offset.
       poses.translate(0, 7.0 / 16, 0);

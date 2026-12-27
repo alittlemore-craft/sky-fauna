@@ -13,32 +13,48 @@ final class WhaleTravelTest {
       jump(form, 0, 0);
       jump(form, 3, 0);
       tail(form);
-      toss(form, PLAYER, 1);
-      toss(form, new WhaleFooting(.249, .975, .6), -1);
+      for (var size : WhaleSize.values()) checkBreath(form, size);
+      toss(form, PLAYER, 1, WhaleSize.ADULT);
+      toss(form, PLAYER, 1, WhaleSize.GIANT);
+      toss(form, new WhaleFooting(.249, .975, .6), -1, WhaleSize.ADULT);
     }
     jump(WhaleVariant.STONE, 0, .09);
     remoteFooting();
   }
 
-  private static void toss(WhaleVariant form, WhaleFooting player, int side) {
-    var back = WhaleBack.of(form);
-    var frame = back.frame(Vec3.ZERO, 0, 1, 0, Vec3.ZERO, 0);
+  private static void toss(WhaleVariant form, WhaleFooting player, int side, WhaleSize size) {
+    var back = WhaleBack.of(form, size);
+    var frame = back.frame(Vec3.ZERO, 0, size.factor(), 0, Vec3.ZERO, 0);
     var above = frame.lobe(side).add(0, 5, 0);
     var feet = above.add(player.move(frame, above, new Vec3(0, -10, 0)));
     if (!frame.tail(player.support(frame, feet, .003)))
       throw new AssertionError(form + " missing tail support");
     double takeoff = feet.y;
     var launch = new Vec3(0, WhaleTail.LAUNCH_SPEED, 0);
-    double speed = new ClientboundSetEntityMotionPacket(1, launch).getYa();
+    boolean giant = size == WhaleSize.GIANT;
+    double speed =
+        giant ? WhaleTail.GIANT_SPEED : new ClientboundSetEntityMotionPacket(1, launch).getYa();
     for (int tick = 1; speed > 0; tick++) {
       feet = feet.add(player.move(frame, feet, new Vec3(0, speed, 0)));
-      var next = back.frame(Vec3.ZERO, 0, 1, tick * .05, Vec3.ZERO, 0);
+      var next = back.frame(Vec3.ZERO, 0, size.factor(), tick * .05, Vec3.ZERO, 0);
       feet = feet.add(player.carry(frame, next, feet, false));
       frame = next;
       speed = (speed - .08) * .98F;
     }
     double rise = feet.y - takeoff;
-    if (Math.abs(rise - 15) > .01) throw new AssertionError(form + " tail toss height " + rise);
+    if (Math.abs(rise - (giant ? 100 : 15)) > .01)
+      throw new AssertionError(form + " tail toss height " + rise);
+  }
+
+  private static void checkBreath(WhaleVariant form, WhaleSize size) {
+    var back = WhaleBack.of(form, size);
+    var rest = back.frame(Vec3.ZERO, 37, size.factor(), 0, Vec3.ZERO, 0, 0, 0);
+    var raised = back.frame(Vec3.ZERO, 37, size.factor(), 0, Vec3.ZERO, 0, 0, 1);
+    if (raised.blowhole().y < rest.blowhole().y + .08)
+      throw new AssertionError("Head did not lift " + form + size);
+    var start = raised.blowhole().add(0, .12, 0);
+    var obstruction = raised.sweep(start, new Vec3(0, 3, 0), .03, .03);
+    if (obstruction.fraction < 1) throw new AssertionError("Blocked breath " + form + size);
   }
 
   private static void remoteFooting() {

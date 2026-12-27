@@ -1,0 +1,7 @@
+{
+  "type": "sky_fauna:long_necked_flyer_fossil",
+  "biomes": "#sky_fauna:has_long_necked_flyer_fossil",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

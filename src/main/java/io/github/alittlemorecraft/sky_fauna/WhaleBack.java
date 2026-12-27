@@ -12,6 +12,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Quaternionf;
@@ -20,19 +21,60 @@ import org.joml.Vector3d;
 /** Collision geometry follows the same bone hierarchy and animation as the rendered whale. */
 final class WhaleBack {
   private static final double EPS = 1e-6;
-  private static final Map<WhaleVariant, WhaleBack> FORMS = load();
+  private static final Map<WhaleVariant, Map<WhaleSize, WhaleBack>> FORMS = load();
 
   private record Bone(String name, int parent, Vector3d pivot, List<Solid> solids) {}
 
   private final WhaleSwim swim;
+  private volatile List<AABB> envelope;
   private final List<Bone> bones = new ArrayList<>();
+  private final int head;
+  private final Vec3 vent;
   private final int tail;
   private final int flukes;
   private final Vec3 left;
   private final Vec3 right;
 
   static WhaleBack of(WhaleVariant variant) {
-    return FORMS.get(variant);
+    return of(variant, WhaleSize.ADULT);
+  }
+
+  static WhaleBack of(WhaleVariant variant, WhaleSize size) {
+    return FORMS.get(variant).get(size);
+  }
+
+  private static final Map<WhaleVariant, Map<Long, WhaleBack>> TRIALS = loadTrials();
+
+  private static Map<WhaleVariant, Map<Long, WhaleBack>> loadTrials() {
+    var trials = new EnumMap<WhaleVariant, Map<Long, WhaleBack>>(WhaleVariant.class);
+    for (var form : List.of(WhaleVariant.STONE, WhaleVariant.CHERRY)) {
+      var individuals = new HashMap<Long, WhaleBack>();
+      for (long seed : WhaleSize.TRIAL_SEEDS) {
+        individuals.put(seed, buildTrial(form, seed));
+      }
+      trials.put(form, Map.copyOf(individuals));
+    }
+    return Map.copyOf(trials);
+  }
+
+  static void prepareTrials() {
+    for (var individuals : TRIALS.values()) {
+      for (var back : individuals.values()) back.envelope();
+    }
+  }
+
+  static WhaleBack trial(WhaleVariant form, long seed) {
+    var back = TRIALS.getOrDefault(form, Map.of()).get(seed);
+    return back != null ? back : buildTrial(form, seed);
+  }
+
+  private static WhaleBack buildTrial(WhaleVariant form, long seed) {
+    var geometry = read("geo/whales/" + form.id() + ".geo.json");
+    var layout = read("whales/material_layout.json").getAsJsonObject(form.id());
+    var adjusted = WhaleBody.shape(geometry, layout, WhaleSize.GIANT, seed);
+    return new WhaleBack(
+        adjusted.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject(),
+        of(form, WhaleSize.GIANT).swim.forTrial());
   }
 
   private static JsonObject read(String name) {
@@ -45,20 +87,25 @@ final class WhaleBack {
     }
   }
 
-  private static Map<WhaleVariant, WhaleBack> load() {
-    var forms = new EnumMap<WhaleVariant, WhaleBack>(WhaleVariant.class);
+  private static Map<WhaleVariant, Map<WhaleSize, WhaleBack>> load() {
+    var forms = new EnumMap<WhaleVariant, Map<WhaleSize, WhaleBack>>(WhaleVariant.class);
+    var layout = read("whales/material_layout.json");
     var clips = new HashMap<String, WhaleSwim>();
     for (var form : WhaleVariant.values()) {
       var clip =
           clips.computeIfAbsent(
               form.swimClip(),
               name -> WhaleSwim.read(read("animations/whales/" + name + ".animation.json")));
-      var geometry =
-          read("geo/whales/" + form.id() + ".geo.json")
-              .getAsJsonArray("minecraft:geometry")
-              .get(0)
-              .getAsJsonObject();
-      forms.put(form, new WhaleBack(geometry, clip));
+      var geometry = read("geo/whales/" + form.id() + ".geo.json");
+      var sizes = new EnumMap<WhaleSize, WhaleBack>(WhaleSize.class);
+      for (var size : WhaleSize.values()) {
+        var adjusted = WhaleBody.shape(geometry, layout.getAsJsonObject(form.id()), size);
+        sizes.put(
+            size,
+            new WhaleBack(
+                adjusted.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject(), clip));
+      }
+      forms.put(form, sizes);
     }
     return forms;
   }
@@ -91,6 +138,9 @@ final class WhaleBack {
       indices.put(name, bones.size());
       bones.add(new Bone(name, parent, point(raw, "pivot"), solids(raw)));
     }
+    head = indices.get("head");
+    var hole = point(geometry.getAsJsonArray("bones").get(head).getAsJsonObject(), "vent");
+    vent = new Vec3(hole.x, hole.y, hole.z);
     tail = indices.get("tail");
     flukes = indices.get("tail_flukes");
     left = lobe(-1);
@@ -106,13 +156,24 @@ final class WhaleBack {
     return new Vec3(solid.center.x, solid.center.y, solid.center.z);
   }
 
-  private static List<Solid> solids(JsonObject body) {
+  private final List<Solid> pools = new ArrayList<>();
+
+  private List<Solid> solids(JsonObject body) {
     var solids = new ArrayList<Solid>();
     for (var value : body.getAsJsonArray("cubes")) {
       var cube = value.getAsJsonObject();
       var half = vector(cube, "size").div(32);
       if (half.x * half.y * half.z == 0) continue;
       var center = point(cube, "origin").add(-half.x, half.y, half.z);
+      if (cube.has("pool")) {
+        pools.add(new Solid(center, half, null));
+        continue;
+      }
+      if (cube.has("blockMaterial")
+          && cube.getAsJsonObject("blockMaterial")
+              .get("side")
+              .getAsString()
+              .endsWith("water_still")) continue;
       Matrix4d transform = null;
       if (cube.has("rotation")) {
         transform = rotate(new Matrix4d(), point(cube, "pivot"), vector(cube, "rotation"));
@@ -139,7 +200,64 @@ final class WhaleBack {
     return new Solid(center, new Vector3d(dx, dy, dz).div(16), null);
   }
 
-  private record Solid(Vector3d center, Vector3d half, Matrix4d rotation) {}
+  private record Solid(Vector3d center, Vector3d half, Matrix4d rotation) {
+    AABB bounds() {
+      var extent = new Vector3d(half);
+      if (rotation != null) {
+        var opposite = new Vector3d(half).negate();
+        new Matrix4d(rotation)
+            .setTranslation(0, 0, 0)
+            .transformAab(opposite, half, opposite, extent);
+      }
+      return new AABB(
+          center.x - extent.x,
+          center.y - extent.y,
+          center.z - extent.z,
+          center.x + extent.x,
+          center.y + extent.y,
+          center.z + extent.z);
+    }
+  }
+
+  // The giant has its own terrain and wider skeleton. Sweep each bone's real bounds
+  // through the clip once, including bank, pitch, breathing and the expanded throat.
+  List<AABB> envelope() {
+    var cached = envelope;
+    if (cached != null) return cached;
+    var solids =
+        bones.stream()
+            .map(bone -> bone.solids.stream().map(Solid::bounds).reduce(AABB::minmax).orElse(null))
+            .toList();
+    AABB[] result = new AABB[bones.size()];
+    var min = new Vector3d();
+    var max = new Vector3d();
+    for (double age = 0; age < swim.duration(); age += .25) {
+      for (int mode = 0; mode < 16; mode++) {
+        var motion = new Vec3((mode & 8) == 0 ? .125 : .68, (mode & 1) == 0 ? -.12 : .12, 0);
+        double bank = (mode & 2) == 0 ? -WhaleSize.TRIAL_TURN : WhaleSize.TRIAL_TURN;
+        float call = (mode & 4) == 0 ? 0 : 1;
+        var pose = frame(Vec3.ZERO, 0, 1, age, motion, bank, call, call);
+        for (int i = 0; i < result.length; i++) {
+          var box = solids.get(i);
+          if (box == null) continue;
+          pose.parts
+              .get(i)
+              .world
+              .transformAab(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, min, max);
+          var bounds = new AABB(min.x, min.y, min.z, max.x, max.y, max.z);
+          result[i] = result[i] == null ? bounds : result[i].minmax(bounds);
+        }
+      }
+    }
+    // Allow for motion between samples and the slower idle stroke.
+    cached =
+        java.util.Arrays.stream(result)
+            .filter(java.util.Objects::nonNull)
+            .map(box -> box.inflate(.5))
+            .toList();
+    envelope = cached;
+    return cached;
+  }
 
   private record Part(Matrix4d world, Matrix4d local) {
     Vector3d relative(Vec3 p) {
@@ -151,6 +269,7 @@ final class WhaleBack {
     private final WhaleBack back;
     private final List<Part> parts;
     private List<WhaleHull> hulls;
+    private List<WhaleHull> water;
 
     Frame(WhaleBack back, List<Part> parts) {
       this.back = back;
@@ -169,6 +288,22 @@ final class WhaleBack {
       return part == back.tail || part == back.flukes;
     }
 
+    boolean rigidHabitat(int part) {
+      return !back.pools.isEmpty() && (part == 0 || part == back.head);
+    }
+
+    Vec3 crown() {
+      var top =
+          back.bones.getFirst().solids.stream()
+              .max(Comparator.comparingDouble(s -> s.center.y + s.half.y))
+              .orElseThrow();
+      return world(0, new Vec3(top.center.x, top.center.y + top.half.y, top.center.z));
+    }
+
+    Vec3 blowhole() {
+      return world(back.head, back.vent);
+    }
+
     Vec3 flukes(double across, double height, double behind) {
       return world(back.flukes, new Vec3(across, 3.25 + height, 11 + behind));
     }
@@ -183,6 +318,30 @@ final class WhaleBack {
 
     Vector3d relative(Vec3 point) {
       return parts.getFirst().relative(point);
+    }
+
+    double waterDepth(Vec3 point) {
+      return waterDepth(point, EPS, 0);
+    }
+
+    double waterDepth(Vec3 feet, double radius, double height) {
+      if (back.pools.isEmpty()) return 0;
+      if (water == null) {
+        water = new ArrayList<>(back.pools.size());
+        var world = parts.getFirst().world;
+        var basis = new WhaleHull.Basis(world);
+        for (var pool : back.pools)
+          water.add(
+              new WhaleHull(
+                  0, world.transformPosition(pool.center, new Vector3d()), pool.half, basis));
+      }
+      // At a cascade the footprint can overlap more than one water level.
+      var cast = new WhaleHull.Cast(feet, new Vec3(0, 1, 0), radius, height);
+      double depth = 0;
+      for (var pool : water)
+        if (pool.intersect(cast, -EPS, Double.POSITIVE_INFINITY) && cast.low <= EPS)
+          depth = Math.max(depth, cast.high);
+      return depth;
     }
 
     Vec3 local(int part, Vec3 point) {
@@ -312,7 +471,19 @@ final class WhaleBack {
 
   Frame frame(
       Vec3 origin, float yaw, double scale, double time, Vec3 motion, double turn, float song) {
-    var sample = swim.frame(time, motion.horizontalDistance(), motion.y, turn, song);
+    return frame(origin, yaw, scale, time, motion, turn, song, 0);
+  }
+
+  Frame frame(
+      Vec3 origin,
+      float yaw,
+      double scale,
+      double time,
+      Vec3 motion,
+      double turn,
+      float song,
+      float breath) {
+    var sample = swim.frame(time, motion.horizontalDistance(), motion.y, turn, song, breath);
     var root =
         new Matrix4d()
             .translation(origin.x, origin.y, origin.z)

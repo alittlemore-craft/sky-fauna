@@ -14,6 +14,14 @@ record WhaleFooting(double radius, double height, double stepHeight) {
     return support(frame, position, distance) >= 0;
   }
 
+  double immersion(WhaleBack.Frame frame, Vec3 feet) {
+    return frame.waterDepth(feet, radius - .001, height - .001);
+  }
+
+  boolean freeToSurface(WhaleBack.Frame frame, Vec3 feet) {
+    return immersion(frame, feet) == 0 && query(frame, feet, 0).ceiling >= -1e-6;
+  }
+
   int support(WhaleBack.Frame frame, Vec3 position, double distance) {
     var hit = query(frame, position, distance);
     return Math.abs(hit.floor) <= distance && hit.ceiling >= hit.floor - CONTACT ? hit.part : -1;
@@ -62,6 +70,12 @@ record WhaleFooting(double radius, double height, double stepHeight) {
   }
 
   Vec3 carry(WhaleBack.Frame previous, WhaleBack.Frame current, Vec3 position, boolean grounded) {
+    if (immersion(previous, position) > 0) {
+      var moved = previous.carry(current, 0, position);
+      if (query(current, moved, CONTACT).ceiling < -CONTACT)
+        moved = current.escape(moved, radius, height);
+      return moved.subtract(position);
+    }
     double tolerance = grounded ? CONTACT : 1e-6;
     var before = query(previous, position, tolerance);
     if (Math.abs(before.floor) <= tolerance && before.ceiling >= -tolerance) {
@@ -79,6 +93,13 @@ record WhaleFooting(double radius, double height, double stepHeight) {
   }
 
   private Vec3 settle(WhaleBack.Frame frame, Vec3 feet, int part) {
+    // When a rotating bank brushes the corner of the upright hitbox, prefer
+    // the nearest free side over stepping onto the neighbouring block.
+    if (frame.rigidHabitat(part) && query(frame, feet, CONTACT).ceiling < -CONTACT) {
+      var clear = frame.escape(feet, radius, height);
+      if (clear.distanceToSqr(feet) <= radius * radius / 16 && supported(frame, clear, 1e-6))
+        return clear;
+    }
     // Keep the planted point on a banked support. The upright player's
     // footprint changes as it turns, so the center can rise above that point.
     Vec3 vertical =

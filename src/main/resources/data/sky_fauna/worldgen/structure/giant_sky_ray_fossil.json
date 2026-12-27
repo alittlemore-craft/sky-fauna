@@ -1,0 +1,7 @@
+{
+  "type": "sky_fauna:giant_sky_ray_fossil",
+  "biomes": "#sky_fauna:has_giant_sky_ray_fossil",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

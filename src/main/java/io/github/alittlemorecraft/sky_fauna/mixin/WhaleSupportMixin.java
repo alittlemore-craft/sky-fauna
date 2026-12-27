@@ -18,7 +18,8 @@ abstract class WhaleSupportMixin {
   private void skyFaunaSupport(Entity entity, CallbackInfoReturnable<Boolean> result) {
     if (result.getReturnValueZ()
         && entity instanceof ServerPlayer player
-        && WhaleWalking.hasSupport(player)) result.setReturnValue(false);
+        && (WhaleWalking.hasSupport(player) || WhaleWalking.immersion(player) > 0))
+      result.setReturnValue(false);
   }
 
   @Inject(method = "isPlayerCollidingWithAnythingNew", at = @At("RETURN"), cancellable = true)

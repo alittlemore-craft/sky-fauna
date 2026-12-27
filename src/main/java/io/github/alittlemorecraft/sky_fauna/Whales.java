@@ -185,11 +185,11 @@ public final class Whales {
   }
 
   static void spawnRemains(ServerLevel level, SkyWhale whale) {
-    if (remainsSpawner != null) {
+    if (remainsSpawner != null && whale.sizeClass() == WhaleSize.ADULT) {
       remainsSpawner.spawn(level, whale.position(), whale.getYRot());
     } else {
       var centre = whale.position().add(0, whale.getBbHeight() * 0.5, 0);
-      WhaleRemains.spawn(level, centre, whale.getYRot());
+      WhaleRemains.spawn(level, centre, whale.getYRot(), whale.sizeClass());
     }
   }
 
@@ -233,6 +233,7 @@ public final class Whales {
             player.requestedViewDistance());
     int maximum = Math.clamp(chunks * 16 - 12, 32, 72);
     int minimum = Math.max(28, maximum - 16);
+    var size = encounterSize(random);
     for (int attempt = 0; attempt < environment.attempts(level); attempt++) {
       double distance = minimum + random.nextDouble() * (maximum - minimum);
       Vec3 center =
@@ -248,6 +249,7 @@ public final class Whales {
       var whale = SKY_WHALE.get().create(level);
       if (whale == null) return null;
       whale.setVariant(variant);
+      whale.setSizeClass(size);
       whale.moveTo(center.x, center.y, center.z, heading, 0);
       if (!whale.hasFlightClearance(level, center, heading)
           || environment.excludesEncounter(level, whale.clearanceBounds())) continue;
@@ -261,10 +263,56 @@ public final class Whales {
       EventHooks.finalizeMobSpawn(
           whale, level, level.getCurrentDifficultyAt(site), MobSpawnType.NATURAL, null);
       if (!level.addFreshEntity(whale)) return null;
+      tryAddCalf(level, whale, random);
       environment.encounterAdded(level, player, whale, random);
       return whale;
     }
     return null;
+  }
+
+  public static WhaleSize encounterSize(RandomSource random) {
+    return random.nextInt(64) == 0 ? WhaleSize.GIANT : WhaleSize.ADULT;
+  }
+
+  /** Position a new calf on its parent's normal route before testing spawn clearance. */
+  public static void positionCalf(SkyWhale adult, SkyWhale calf, int side) {
+    if (adult.sizeClass() != WhaleSize.ADULT || calf.sizeClass() != WhaleSize.CALF)
+      throw new IllegalArgumentException("A family needs an adult and a calf");
+    if (side != -1 && side != 1) throw new IllegalArgumentException("Invalid flank");
+    float yaw = adult.getYRot();
+    var pos = WhaleFamily.flank(adult.position(), yaw, side);
+    calf.moveTo(pos.x, pos.y, pos.z, yaw, 0);
+    calf.family.follow(adult.getUUID(), side);
+  }
+
+  public static void tryAddCalf(ServerLevel level, SkyWhale adult, RandomSource random) {
+    if (adult.sizeClass() != WhaleSize.ADULT || random.nextInt(5) != 0) return;
+    var calf = SKY_WHALE.get().create(level);
+    if (calf == null) return;
+    calf.setSizeClass(WhaleSize.CALF);
+    calf.setVariant(adult.getVariant());
+    int first = random.nextBoolean() ? 1 : -1;
+    for (int side : new int[] {first, -first}) {
+      positionCalf(adult, calf, side);
+      var site = calf.blockPosition();
+      if (!level.isLoaded(site)
+          || !level.isNaturalSpawningAllowed(site)
+          || !level.areEntitiesLoaded(ChunkPos.asLong(site))
+          || !calf.hasFlightClearance(level, calf.position(), calf.getYRot())
+          || !EventHooks.checkSpawnPosition(calf, level, MobSpawnType.NATURAL)) continue;
+      var bounds = calf.clearanceBounds();
+      if (level.players().stream()
+          .filter(Whales::eligible)
+          .anyMatch(
+              player ->
+                  bounds.distanceToSqr(environment.observerPosition(level, player)) < 24 * 24))
+        continue;
+      EventHooks.finalizeMobSpawn(
+          calf, level, level.getCurrentDifficultyAt(site), MobSpawnType.NATURAL, null);
+      if (adult.isPersistenceRequired()) calf.setPersistenceRequired();
+      level.addFreshEntity(calf);
+      return;
+    }
   }
 
   private static boolean eligible(ServerPlayer player) {
@@ -283,17 +331,25 @@ public final class Whales {
         || padded.maxY > level.getMaxBuildHeight()
         || (level.dimension() == Level.NETHER && padded.maxY > netherRoof(level))
         || !level.getWorldBorder().isWithinBounds(padded)) return false;
+    boolean air = whale != null && whale.giantTrial();
+    int bottom = level.getSectionIndex(Mth.floor(padded.minY));
+    int top = level.getSectionIndex(Mth.ceil(padded.maxY) - 1);
     for (int x = SectionPos.blockToSectionCoord(Mth.floor(padded.minX) - 1);
         x <= SectionPos.blockToSectionCoord(Mth.ceil(padded.maxX) + 1);
         x++) {
       for (int z = SectionPos.blockToSectionCoord(Mth.floor(padded.minZ) - 1);
           z <= SectionPos.blockToSectionCoord(Mth.ceil(padded.maxZ) + 1);
           z++) {
-        if (level.getChunkSource().getChunkNow(x, z) == null) return false;
+        var chunk = level.getChunkSource().getChunkNow(x, z);
+        if (chunk == null) return false;
+        // Giant bounds span many sections. Only skip the liquid scan if all are empty.
+        for (int y = bottom; air && y <= top; y++) {
+          air = chunk.getSection(y).hasOnlyAir();
+        }
       }
     }
     return level.noCollision(whale, padded)
-        && !level.containsAnyLiquid(padded)
+        && (air || !level.containsAnyLiquid(padded))
         && !environment.excludesEncounter(level, padded);
   }
 }

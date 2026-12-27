@@ -24,7 +24,7 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
 
   @Override
   public ResourceLocation getTextureLocation(SkyWhale whale) {
-    var artwork = WhaleAppearance.get(whale.getVariant());
+    var artwork = WhaleAppearance.get(whale);
     return artwork == null ? MissingTextureAtlasSprite.getLocation() : artwork.texture();
   }
 
@@ -42,7 +42,7 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
       PoseStack poses,
       MultiBufferSource buffers,
       int light) {
-    var artwork = WhaleAppearance.get(whale.getVariant());
+    var artwork = WhaleAppearance.get(whale);
     if (artwork != null) {
       var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(artwork.texture()));
       var motion = whale.position().subtract(whale.xo, whale.yo, whale.zo);
@@ -51,14 +51,33 @@ public final class WhaleRenderer extends EntityRenderer<SkyWhale> {
       var frame =
           artwork
               .swim()
-              .frame(age, motion.horizontalDistance(), motion.y, turn, whale.songProgress(tick));
+              .frame(
+                  age,
+                  motion.horizontalDistance(),
+                  motion.y,
+                  turn,
+                  whale.songProgress(tick),
+                  whale.breathProgress(tick));
       int overlay = OverlayTexture.pack(OverlayTexture.u(0), OverlayTexture.v(whale.hurtTime > 0));
       poses.pushPose();
       poses.mulPose(Axis.YP.rotationDegrees(180 - yaw));
       float size = whale.getScale();
       poses.scale(size, size, size);
-      artwork.mesh().render(poses, vertices, artwork.swim(), frame, light, overlay);
-      artwork.mesh().renderMine(poses, buffers, artwork.swim(), frame, mine, light);
+      var sizeClass = whale.sizeClass();
+      var mesh = artwork.mesh().get(sizeClass);
+      mesh.render(poses, vertices, artwork.swim(), frame, light, overlay);
+      if (whale.giantTrial()) {
+        var water = buffers.getBuffer(RenderType.entityTranslucent(artwork.texture()));
+        mesh.renderWater(poses, water, artwork.swim(), frame, light, overlay);
+      }
+      mesh.renderMine(
+          poses,
+          buffers,
+          artwork.swim(),
+          frame,
+          mine,
+          light,
+          1 / (whale.giantTrial() ? size : sizeClass.factor()));
       poses.popPose();
     }
     super.render(whale, yaw, tick, poses, buffers, light);

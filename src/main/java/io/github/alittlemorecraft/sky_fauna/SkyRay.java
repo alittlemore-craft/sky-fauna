@@ -34,6 +34,8 @@ public final class SkyRay extends FlyingMob {
   // Phase in degrees, stroke strength and bank in radians. New trackers get the current stroke.
   private static final EntityDataAccessor<Vector3f> FLIGHT =
       SynchedEntityData.defineId(SkyRay.class, EntityDataSerializers.VECTOR3);
+  final FaunaFormation formation = new FaunaFormation();
+  private double spread = 1;
   private int defenseStart;
   private int retreatUntil;
   private float heading;
@@ -167,6 +169,7 @@ public final class SkyRay extends FlyingMob {
   @Override
   public void addAdditionalSaveData(CompoundTag tag) {
     super.addAdditionalSaveData(tag);
+    formation.save(tag);
     if (isCalf()) tag.putBoolean("RayCalf", true);
     if (parentId != null) tag.putUUID("RayParent", parentId);
   }
@@ -174,6 +177,7 @@ public final class SkyRay extends FlyingMob {
   @Override
   public void readAdditionalSaveData(CompoundTag tag) {
     super.readAdditionalSaveData(tag);
+    formation.load(tag);
     entityData.set(CALF, tag.getBoolean("RayCalf"));
     parentId = isCalf() && tag.hasUUID("RayParent") ? tag.getUUID("RayParent") : null;
   }
@@ -193,7 +197,11 @@ public final class SkyRay extends FlyingMob {
     Vec3 sideways = new Vec3(forward.z, 0, -forward.x);
     double side = position().subtract(adult.position()).dot(sideways) < 0 ? -8 : 8;
     Vec3 lane =
-        adult.position().subtract(forward.scale(10)).add(sideways.scale(side)).add(0, -1, 0);
+        adult
+            .position()
+            .subtract(forward.scale(10))
+            .add(sideways.scale(side * adult.spread))
+            .add(0, -1, 0);
     Vec3 velocity = adult.getDeltaMovement().add(lane.subtract(position()).scale(0.045));
     return velocity.lengthSqr() > 0.38 * 0.38 ? velocity.normalize().scale(0.38) : velocity;
   }
@@ -274,6 +282,9 @@ public final class SkyRay extends FlyingMob {
   protected void customServerAiStep() {
     ServerLevel level = (ServerLevel) level();
     SkyRay adult = isCalf() ? parent(level) : null;
+    var leader = formation.leader(level, SkyRay.class);
+    if (leader == this)
+      spread = formation.space(level, clearanceBounds(), Vec3.directionFromRotation(0, getYRot()));
     LivingEntity target = getTarget();
     Vec3 desired;
     coasting = false;
@@ -292,10 +303,36 @@ public final class SkyRay extends FlyingMob {
       }
     } else {
       if (isDefending()) finishDefense(getLookAngle());
-      desired = adult != null && tickCount >= retreatUntil ? follow(adult) : patrol();
+      if (adult != null && tickCount >= retreatUntil) desired = follow(adult);
+      else if (leader != null && leader != this && tickCount >= retreatUntil)
+        desired =
+            formation.steer(
+                position(),
+                leader.position(),
+                Vec3.directionFromRotation(0, leader.getYRot()),
+                leader.getDeltaMovement(),
+                leader.spread,
+                15,
+                .38);
+      else desired = patrol();
     }
     Vec3 movement = getDeltaMovement().lerp(desired, coasting ? 0.12 : 0.22);
-    setDeltaMovement(isCalf() ? calfTravel(level, adult, movement) : movement);
+    if (isCalf()) movement = calfTravel(level, adult, movement);
+    else if (!FaunaEncounters.clear(level, clearanceBounds().expandTowards(movement.scale(8)))) {
+      movement = detour(level, movement);
+    }
+    setDeltaMovement(movement);
+  }
+
+  private Vec3 detour(ServerLevel level, Vec3 motion) {
+    for (int turn : new int[] {35, -35, 70, -70, 105, -105, 180}) {
+      var option = motion.yRot(turn * Mth.DEG_TO_RAD);
+      if (FaunaEncounters.clear(level, clearanceBounds().expandTowards(option.scale(8)))) {
+        heading = (float) Math.toDegrees(Math.atan2(-option.x, option.z));
+        return option;
+      }
+    }
+    return Vec3.ZERO;
   }
 
   private Vec3 patrol() {

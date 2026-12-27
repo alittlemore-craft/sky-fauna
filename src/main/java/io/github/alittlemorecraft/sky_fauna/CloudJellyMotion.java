@@ -9,8 +9,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** One swimming frame for propulsion, visible anatomy and native contact. */
 public final class CloudJellyMotion {
+  private static final int SIGNAL_TICKS = 40;
   private final Shape shape;
-  private final double lip, phase, contraction, turn;
+  private final double lip, phase, contraction, turn, strength;
   private final Vec3 wake;
   public final Basis basis;
   public final Vec3 current;
@@ -33,17 +34,38 @@ public final class CloudJellyMotion {
       double time,
       DoubleUnaryOperator heading,
       boolean rest) {
+    this(form, diameter, seed, time, heading, rest, Double.POSITIVE_INFINITY);
+  }
+
+  CloudJellyMotion(
+      Form form,
+      float diameter,
+      long seed,
+      double time,
+      DoubleUnaryOperator heading,
+      boolean rest,
+      double waveAge) {
     shape = CloudJellyAnatomy.of(form);
     lip = shape.strands().getFirst().segments().getFirst().top();
     double individual = (seed & 65535) / 65536.;
     double bearing = Math.toRadians(heading.applyAsDouble(time));
     period = (27 + 11 * Math.sqrt(diameter)) * (.92 + .16 * ((seed >>> 16 & 65535) / 65535.));
     double cycles = time / period + individual;
-    phase = cycles - Math.floor(cycles);
-    contraction = rest ? 0 : squeeze(phase);
+    double beat = cycles - Math.floor(cycles);
+    // Ease the normal swimming stroke into a shared contraction, then release back to its rhythm.
+    boolean signal = waveAge >= 0 && waveAge < SIGNAL_TICKS;
+    if (signal) {
+      double weight = smooth(Math.min(1, Math.min(waveAge, SIGNAL_TICKS - waveAge) / 7));
+      double start = cycles - waveAge / period;
+      beat = cycles + weight * (Math.rint(start) + waveAge / SIGNAL_TICKS - cycles);
+    }
+    phase = beat - Math.floor(beat);
+    // Both sides close together for the signal. Keep the swim rhythm for thrust and tips.
+    strength = rest ? 0 : strokeStrength(time, waveAge);
+    contraction = strength * squeeze(signal ? waveAge / SIGNAL_TICKS : phase);
     double steer = time / (185 + diameter * 4) + individual * Math.TAU;
     double azimuth = bearing + .68 * Math.sin(steer) + .21 * Math.sin(steer * .53 + individual);
-    turn = rest ? 0 : Math.cos(steer);
+    turn = rest || signal ? 0 : Math.cos(steer);
     // A prolonged lateral traverse alternates with upright strokes without a discontinuous turn.
     basis = rest ? Basis.UPRIGHT : orientation(azimuth, steer);
     double lag = period * .55 / (185 + diameter * 4);
@@ -64,6 +86,16 @@ public final class CloudJellyMotion {
         rest || phase >= .23
             ? 0
             : Math.sin(Math.PI * phase / .23) * (.026 + .003 * Math.sqrt(diameter));
+  }
+
+  private static double strokeStrength(double time, double waveAge) {
+    if (waveAge >= FaunaFormation.WAVE_INTERVAL) return 1;
+    if (waveAge < 0) return 0;
+    if (waveAge < SIGNAL_TICKS) return 1;
+    // Ease into shallow individual strokes after the wave, then open for the common pause.
+    double inCycle = time % FaunaFormation.WAVE_INTERVAL;
+    double untilRest = FaunaFormation.WAVE_INTERVAL - FaunaFormation.WAVE_REST - inCycle;
+    return .4 * smooth(Mth.clamp(Math.min(waveAge - SIGNAL_TICKS, untilRest) / 14, 0, 1));
   }
 
   private static Basis orientation(double azimuth, double steer) {
@@ -121,10 +153,10 @@ public final class CloudJellyMotion {
   }
 
   private double edgeX(double x, double y) {
-    if (basis == Basis.UPRIGHT) return x;
+    if (turn == 0) return x * radial(y);
     double side = Mth.clamp(x / 8, -1, 1) * turn;
     double localPhase = phase + .045 * side;
-    double stroke = squeeze(localPhase - Math.floor(localPhase));
+    double stroke = strength * squeeze(localPhase - Math.floor(localPhase));
     double depth = Mth.clamp(y / lip, 0, 1.22);
     return x * (1 - stroke * (.035 + .22 * depth * depth));
   }

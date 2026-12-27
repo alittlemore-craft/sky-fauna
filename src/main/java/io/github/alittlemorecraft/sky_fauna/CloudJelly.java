@@ -12,6 +12,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageType;
@@ -46,6 +47,10 @@ public final class CloudJelly extends FlyingMob {
       SynchedEntityData.defineId(CloudJelly.class, EntityDataSerializers.FLOAT);
   private static final EntityDataAccessor<Long> TURN_START =
       SynchedEntityData.defineId(CloudJelly.class, EntityDataSerializers.LONG);
+  private static final EntityDataAccessor<Long> WAVE =
+      SynchedEntityData.defineId(CloudJelly.class, EntityDataSerializers.LONG);
+  final FaunaFormation formation = new FaunaFormation();
+  private double spread = 1;
   private static final EntityDataAccessor<Boolean> PULSING =
       SynchedEntityData.defineId(CloudJelly.class, EntityDataSerializers.BOOLEAN);
   private static final ResourceKey<DamageType> STING =
@@ -61,7 +66,7 @@ public final class CloudJelly extends FlyingMob {
   private long sampledAt = Long.MIN_VALUE;
   private final CloudJellyNavigation navigation = new CloudJellyNavigation();
   private double driftAltitude = Double.NaN;
-  private long contactTime = Long.MIN_VALUE, contactSeed;
+  private long contactTime = Long.MIN_VALUE, contactSeed, contactWave;
   private boolean contactRest;
   private float contactHeading;
   private CloudJellyContact previousAnatomy;
@@ -116,6 +121,7 @@ public final class CloudJelly extends FlyingMob {
     float width = getBbWidth();
     var form = form();
     long now = level().getGameTime(), seed = CloudJellyMotion.seed(getUUID());
+    long wave = entityData.get(WAVE);
     float heading = entityData.get(DRIFT_HEADING);
     boolean same =
         anatomy != null
@@ -124,13 +130,16 @@ public final class CloudJelly extends FlyingMob {
             && seed == contactSeed
             && isNoAi() == contactRest
             && heading == contactHeading;
-    if (!same || contactTime != now) {
-      previousAnatomy = same && contactTime == now - 1 ? anatomy : null;
+    if (!same || contactTime != now || wave != contactWave) {
+      // A wave can arrive after the first pose sample. Keep the prior tick for swept contact.
+      if (!same || contactTime != now)
+        previousAnatomy = same && contactTime == now - 1 ? anatomy : null;
       anatomy = new CloudJellyContact(swimFrame(now), width);
       contactTime = now;
       contactForm = form;
       contactDiameter = width;
       contactSeed = seed;
+      contactWave = wave;
       contactRest = isNoAi();
       contactHeading = heading;
     }
@@ -139,7 +148,13 @@ public final class CloudJelly extends FlyingMob {
 
   public CloudJellyMotion swimFrame(double time) {
     return new CloudJellyMotion(
-        form(), getBbWidth(), CloudJellyMotion.seed(getUUID()), time, this::headingAt, isNoAi());
+        form(),
+        getBbWidth(),
+        CloudJellyMotion.seed(getUUID()),
+        time,
+        this::headingAt,
+        isNoAi(),
+        time - entityData.get(WAVE));
   }
 
   public AABB clearanceBounds() {
@@ -172,6 +187,7 @@ public final class CloudJelly extends FlyingMob {
     builder.define(DIAMETER, 1.0F);
     builder.define(FORM, CloudJellyAnatomy.Form.FRINGE.id());
     builder.define(PULSING, false);
+    builder.define(WAVE, Long.MIN_VALUE);
     builder.define(DRIFT_HEADING, 0F);
     builder.define(TURN_FROM, 0F);
     builder.define(TURN_START, Long.MIN_VALUE);
@@ -239,20 +255,43 @@ public final class CloudJelly extends FlyingMob {
       refreshDimensions();
     }
     if (targets != null
-        && (DIAMETER.equals(accessor) || FORM.equals(accessor) || DRIFT_HEADING.equals(accessor)))
-      positionTargets();
+        && (DIAMETER.equals(accessor)
+            || FORM.equals(accessor)
+            || DRIFT_HEADING.equals(accessor)
+            || WAVE.equals(accessor))) positionTargets();
   }
 
   @Override
   protected void customServerAiStep() {
     if (!Double.isFinite(driftAltitude)) driftAltitude = getY();
-    var stroke = swimFrame(level().getGameTime());
+    var server = (ServerLevel) level();
+    var leader = formation.leader(server, CloudJelly.class);
+    long now = server.getGameTime();
+    entityData.set(WAVE, leader == null ? Long.MIN_VALUE : formation.wave(now));
+    var stroke = swimFrame(now);
     Vec3 velocity = stroke.velocity(getDeltaMovement());
     double restoring = Mth.clamp((driftAltitude - getY()) * .0012, -.025, .025);
     if (onGround() || getY() < level().getMinBuildHeight() + 8)
       restoring = Math.max(.025, restoring);
     if (clearanceBounds().maxY > level().getMaxBuildHeight() - 4)
       restoring = Math.min(-.04, restoring);
+    if (leader != null) {
+      var heading = Vec3.directionFromRotation(0, leader.headingAt(now));
+      if (leader == this) {
+        spread = formation.space(server, clearanceBounds(), heading);
+      } else {
+        var course =
+            formation.steer(
+                bellCenter(),
+                leader.bellCenter(),
+                heading,
+                leader.getDeltaMovement(),
+                leader.spread,
+                9 + leader.bellDiameter() * .55,
+                .22);
+        velocity = velocity.lerp(course, .24);
+      }
+    }
     setDeltaMovement(navigation.avoid(this, velocity.add(0, restoring, 0)));
   }
 
@@ -375,6 +414,7 @@ public final class CloudJelly extends FlyingMob {
   @Override
   public void addAdditionalSaveData(CompoundTag tag) {
     super.addAdditionalSaveData(tag);
+    formation.save(tag);
     tag.putFloat("BellDiameter", bellDiameter());
     tag.putString("JellyForm", form().id());
     tag.putFloat("DriftHeading", entityData.get(DRIFT_HEADING));
@@ -388,6 +428,7 @@ public final class CloudJelly extends FlyingMob {
   @Override
   public void readAdditionalSaveData(CompoundTag tag) {
     super.readAdditionalSaveData(tag);
+    formation.load(tag);
     setForm(CloudJellyAnatomy.Form.byId(tag.getString("JellyForm")));
     if (tag.contains("BellDiameter", Tag.TAG_ANY_NUMERIC)) initSize(tag.getFloat("BellDiameter"));
     driftAltitude =

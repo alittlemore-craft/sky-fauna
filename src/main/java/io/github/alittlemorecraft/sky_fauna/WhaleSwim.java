@@ -18,9 +18,11 @@ public final class WhaleSwim {
   private static final Vector3f IDENTITY_SCALE = new Vector3f(1, 1, 1);
   private static final Vector3f ZERO = new Vector3f();
   private final double length;
+  private final boolean trial;
   private final Map<String, Channels> bones;
 
-  private WhaleSwim(double length, Map<String, Channels> bones) {
+  private WhaleSwim(double length, Map<String, Channels> bones, boolean trial) {
+    this.trial = trial;
     this.length = length;
     this.bones = bones;
   }
@@ -37,7 +39,15 @@ public final class WhaleSwim {
                   entry.getKey(),
                   new Channels(track(channel.get("rotation")), track(channel.get("scale"))));
             });
-    return new WhaleSwim(clip.get("animation_length").getAsDouble(), Map.copyOf(bones));
+    return new WhaleSwim(clip.get("animation_length").getAsDouble(), Map.copyOf(bones), false);
+  }
+
+  public WhaleSwim forTrial() {
+    return new WhaleSwim(length, bones, true);
+  }
+
+  double duration() {
+    return length;
   }
 
   public Frame frame(double age, double groundSpeed, double verticalSpeed, double yawSpeed) {
@@ -46,19 +56,65 @@ public final class WhaleSwim {
 
   public Frame frame(
       double age, double groundSpeed, double verticalSpeed, double yawSpeed, double song) {
-    return new Frame(age % length, groundSpeed, verticalSpeed, yawSpeed, (float) song);
+    return frame(age, groundSpeed, verticalSpeed, yawSpeed, song, 0);
+  }
+
+  public Frame frame(
+      double age,
+      double groundSpeed,
+      double verticalSpeed,
+      double yawSpeed,
+      double song,
+      float breath) {
+    return new Frame(age % length, groundSpeed, verticalSpeed, yawSpeed, (float) song, breath);
   }
 
   public Pose pose(String name, Frame frame) {
+    if (name.equals("throat") && frame.song() > 0)
+      return new Pose(ZERO, new Vector3f(1 + .07F * frame.song(), 1 + .2F * frame.song(), 1));
+    if (trial && name.equals("lower_jaw")) {
+      // Seat the lip just inside the skull between calls. Flush voxel faces flicker at rest.
+      float call = frame.song();
+      return new Pose(
+          new Vector3f(Mth.lerp(call, -.24F, 3.5F), 0, 0),
+          new Vector3f(Mth.lerp(call, .993F, 1.035F), 1 + .12F * call, 1));
+    }
     if (name.equals("lower_jaw") && frame.song() > 0) {
       return new Pose(
           new Vector3f(3.5F * frame.song(), 0, 0),
           new Vector3f(1 + .035F * frame.song(), 1 + .12F * frame.song(), 1));
     }
+    if (trial) {
+      // The entire watershed is one rigid walking surface. Do not bank it with a
+      // per-tick speed or yaw sample: even one degree shifts its rim by a block.
+      if (name.equals("body") || name.equals("head")) return null;
+      if (name.startsWith("pectoral_fin") || name.startsWith("flipper_tip")) {
+        int side = name.endsWith("left") ? -1 : 1;
+        boolean distal = name.startsWith("flipper_tip");
+        double phase = 2 * Math.PI * frame.time() / length;
+        double stroke = 4 * phase + side * .15 - (distal ? .85 : 0);
+        double roll = distal ? 6 + 10 * Math.sin(stroke) : 14 + 16 * Math.sin(stroke);
+        double sweep = 7 * Math.cos(stroke) + 2 * Math.sin(phase);
+        return rotated(5 * Math.sin(stroke + .75), side * sweep, side * roll);
+      }
+      if (name.equals("tail") || name.equals("tail_flukes")) {
+        boolean flukes = name.equals("tail_flukes");
+        double phase = 2 * Math.PI * frame.time() / length;
+        // The lateral sweep and vertical stroke must not both stop on the hull grid.
+        double surge = 6 * phase + .62 - (flukes ? 1.18 : 0);
+        return rotated((flukes ? 11 : 13) * Math.sin(surge), 2 * Math.sin(phase + .34), 0);
+      }
+    }
     var channels = bones.get(name);
     if (channels == null) return null;
-    return new Pose(
-        sample(channels.rotation(), frame, ZERO), sample(channels.scale(), frame, IDENTITY_SCALE));
+    var rotation = sample(channels.rotation(), frame, ZERO);
+    if (name.equals("head") && frame.breath() > 0)
+      rotation = new Vector3f(rotation).add(-4 * frame.breath(), 0, 0);
+    return new Pose(rotation, sample(channels.scale(), frame, IDENTITY_SCALE));
+  }
+
+  private static Pose rotated(double pitch, double yaw, double roll) {
+    return new Pose(new Vector3f((float) pitch, (float) yaw, (float) roll), IDENTITY_SCALE);
   }
 
   private static List<Key> track(JsonElement data) {
@@ -155,7 +211,12 @@ public final class WhaleSwim {
   }
 
   public record Frame(
-      double time, double groundSpeed, double verticalSpeed, double yawSpeed, float song) {}
+      double time,
+      double groundSpeed,
+      double verticalSpeed,
+      double yawSpeed,
+      float song,
+      float breath) {}
 
   public record Pose(Vector3f rotation, Vector3f scale) {}
 
