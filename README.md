@@ -2,7 +2,11 @@
 
 Sky Fauna adds 16 varieties of sky whale, gliding rays and colonies of cloud jellies. Biome integrations bring the whale count to 26 varieties.
 
-![Cherry and wisteria whales above floating islands at sunset](media/crossing.jpeg)
+![Cherry trees on the back of a sky whale above a village](media/orchard.webp)
+
+[Watch a giant cherry whale in flight](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/gallery/#giant-whale) · [Sky Fauna gallery](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/gallery/) · [Illustrated updates](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/changelog/)
+
+In Aeroscapes, use an Exposure camera to record each whale variety in the [Sky Photo Journal](https://alittlemore-craft.github.io/docs/en/experience/building-and-daily-life/#photography-and-music).
 
 ## Features
 
@@ -11,11 +15,11 @@ Sky Fauna adds 16 varieties of sky whale, gliding rays and colonies of cloud jel
 - 🪽 **Flocks and colonies.** Rays fly in single file along cliffs. Waves ripple through jelly colonies as they squeeze through gaps. Their gel makes glowing glass blocks.
 - 🦴 **Fossils and remains.** Giant skeletons lie on open ground. Fresh remains provide meat, bone and blubber for food, lights and copper preservation.
 
-| Sky ray and calf | Cloud jelly colony |
+| Sky ray in flight | Cloud jelly colony |
 | --- | --- |
-| ![A young ray flying alongside an adult](media/rays.jpeg) | ![Cloud jellies drifting above floating islands](media/jellies.jpeg) |
+| ![A sky ray in flight](media/rays.webp) | ![A colony of cloud jellies in flight](media/jellies.webp) |
 
-Screenshots use [Complementary Reimagined](https://modrinth.com/shader/complementary-reimagined). Shaders are optional.
+The 26 whale portraits in the [gallery](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/gallery/) use [Complementary Reimagined](https://modrinth.com/shader/complementary-reimagined). Shaders are optional.
 
 ## Integrations
 
@@ -33,7 +37,7 @@ Screenshots use [Complementary Reimagined](https://modrinth.com/shader/complemen
 
 With [BetterEnd](https://modrinth.com/mod/betterend-neoforge), installation or updates can change biome distribution in new End chunks. Removing a habitat mod temporarily turns its whales into stone whales.
 
-[Player guide](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/gallery/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/integrations/) · [Changelog](CHANGELOG.md)
+[Player guide](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/sky-fauna/integrations/) · [Changelog](CHANGELOG.md)
 
 ## Credits
 
